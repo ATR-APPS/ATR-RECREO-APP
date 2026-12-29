@@ -1,0 +1,82 @@
+<div align="center">
+
+<a href="https://atr-apps.github.io/ATR-RECREO-APP/"><img src="readme/encabezado.webp" alt="RECREO, la sala de juegos de tu banda" width="100%"></a>
+
+<br>
+
+### Crea una sala, manda el enlace y a jugar
+
+Juegos de siempre con tus amigos, en la computadora o en el celular. Sin cuentas ni anuncios.
+
+<a href="https://atr-apps.github.io/ATR-RECREO-APP/"><img src="readme/boton-app.png" alt="Jugar ahora" height="58"></a>
+
+</div>
+
+<br>
+
+## Qué es
+
+**RECREO** es una sala de juegos en línea, dibujada en pixel art. Eliges tu apodo y tu personaje,
+invitas a tu banda con un enlace o un código de 4 letras, y todos juegan al mismo tiempo, cada
+quien desde su pantalla.
+
+<div align="center">
+<img src="readme/app-sala.jpg" alt="La sala, con los juegos y los jugadores conectados" width="100%">
+</div>
+
+<br>
+
+## A qué se juega
+
+<table>
+<tr><td><b>Basta</b></td><td>1 a 8 jugadores</td><td>Sale una letra y hay que escribir una palabra por categoría antes de que alguien grite ¡Basta!</td></tr>
+<tr><td><b>Ocho Loco</b></td><td>2 a 4 jugadores</td><td>Iguala el color o el número de la pila y quédate sin cartas.</td></tr>
+<tr><td><b>Guerra naval</b></td><td>2 jugadores</td><td>Esconde tu flota y hunde la del otro a ciegas.</td></tr>
+</table>
+
+¿Falta gente? Los tres se pueden jugar **con bots**. Y vienen más juegos en camino.
+
+<div align="center">
+<img src="readme/app-naval.jpg" alt="Una batalla de Guerra naval" width="100%">
+<img src="readme/app-basta.jpg" alt="La hoja de Basta con sus categorías" width="49%">
+<img src="readme/app-ocho.jpg" alt="Una mesa de Ocho Loco con cuatro jugadores" width="49%">
+</div>
+
+<br>
+
+## En el celular
+
+<div align="center">
+<img src="readme/cel-inicio.jpg" alt="Elegir apodo y personaje en el celular" width="32%">
+<img src="readme/cel-ocho.jpg" alt="Ocho Loco en el celular" width="32%">
+<img src="readme/cel-naval.jpg" alt="Guerra naval en el celular" width="32%">
+</div>
+
+<br>
+
+No hay que instalar nada: se abre el enlace y ya estás en la sala.
+
+## Cómo se juega
+
+1. Escribe tu apodo, elige tu personaje y toca **Crear sala**.
+2. Elige un juego y toca **Invita a alguien** para mandar el enlace.
+3. Cuando estén todos, empieza la partida.
+
+## Lo que trae la sala
+
+- **Chat** en todo momento, con frases rápidas y aviso de mensajes nuevos.
+- **Si se te va el internet**, vuelves a tu partida donde iba.
+- **Si se va el anfitrión**, otro jugador toma la corona y el juego sigue.
+- **Sonidos de 8 bits**, que se apagan con un toque.
+
+## Privacidad
+
+- No se piden correo, contraseña ni datos personales: sólo un apodo.
+- El chat y la partida sólo los ven quienes están en la sala.
+- Las salas con más de un día se borran solas.
+
+<br>
+
+<div align="center">
+<sub>Hecha con JavaScript y <a href="https://firebase.google.com">Firebase</a> · <b>AnhuarRuiz</b><br>Las capturas usan jugadores de ejemplo.</sub>
+</div>
