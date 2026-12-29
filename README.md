@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://atr-apps.github.io/ATR-RECREO-APP/"><img src="readme/encabezado.webp" alt="RECREO, la sala de juegos de tu banda" width="100%"></a>
+<a href="https://atr-apps.github.io/ATR-RECREO-APP/"><img src="readme/encabezado-patio.webp" alt="RECREO, la sala de juegos de tu banda" width="100%"></a>
 
 <br>
 
@@ -8,7 +8,7 @@
 
 Juegos de siempre con tus amigos, en la computadora o en el celular. Sin cuentas ni anuncios.
 
-<a href="https://atr-apps.github.io/ATR-RECREO-APP/"><img src="readme/boton-app.png" alt="Jugar ahora" height="58"></a>
+<a href="https://atr-apps.github.io/ATR-RECREO-APP/"><img src="readme/boton-app-patio.png" alt="Jugar ahora" height="58"></a>
 
 </div>
 
@@ -21,7 +21,7 @@ invitas a tu banda con un enlace o un código de 4 letras, y todos juegan al mis
 quien desde su pantalla.
 
 <div align="center">
-<img src="readme/app-sala.jpg" alt="La sala, con los juegos y los jugadores conectados" width="100%">
+<img src="readme/app-sala-patio.jpg" alt="La sala, con los juegos y los jugadores conectados" width="100%">
 </div>
 
 <br>
@@ -37,9 +37,9 @@ quien desde su pantalla.
 ¿Falta gente? Los tres se pueden jugar **con bots**. Y vienen más juegos en camino.
 
 <div align="center">
-<img src="readme/app-naval.jpg" alt="Una batalla de Guerra naval" width="100%">
-<img src="readme/app-basta.jpg" alt="La hoja de Basta con sus categorías" width="49%">
-<img src="readme/app-ocho.jpg" alt="Una mesa de Ocho Loco con cuatro jugadores" width="49%">
+<img src="readme/app-naval-patio.jpg" alt="Una batalla de Guerra naval" width="100%">
+<img src="readme/app-basta-patio.jpg" alt="La hoja de Basta con sus categorías" width="49%">
+<img src="readme/app-ocho-patio.jpg" alt="Una mesa de Ocho Loco con cuatro jugadores" width="49%">
 </div>
 
 <br>
@@ -47,9 +47,9 @@ quien desde su pantalla.
 ## En el celular
 
 <div align="center">
-<img src="readme/cel-inicio.jpg" alt="Elegir apodo y personaje en el celular" width="32%">
-<img src="readme/cel-ocho.jpg" alt="Ocho Loco en el celular" width="32%">
-<img src="readme/cel-naval.jpg" alt="Guerra naval en el celular" width="32%">
+<img src="readme/cel-inicio-patio.jpg" alt="Elegir apodo y personaje en el celular" width="32%">
+<img src="readme/cel-ocho-patio.jpg" alt="Ocho Loco en el celular" width="32%">
+<img src="readme/cel-naval-patio.jpg" alt="Guerra naval en el celular" width="32%">
 </div>
 
 <br>
