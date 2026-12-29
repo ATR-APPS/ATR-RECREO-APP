@@ -1,4 +1,4 @@
-import{c as u,f as y,g as d,h as p,l as v,n as q}from"./chunk-U4ZEGZ7M.js";var j=["¡Jajaja!","¡Uy!","¡Buena jugada!","¡Apúrate!","¡No manches!"],n=null,f=null,s=!1,l=0,h=null,S=null,$=0,x=0,L,b=!0,E=null,i=localStorage.getItem("recreo:chatMuted")==="1";function _(){return i}function z(t){E=t}function J(t){f=t,n=document.createElement("div"),n.id="chat",n.innerHTML=`
+import{c as u,f as y,g as d,h as p,l as v,n as q}from"./chunk-6CHB24IX.js";var j=["¡Jajaja!","¡Uy!","¡Buena jugada!","¡Apúrate!","¡No manches!"],n=null,f=null,s=!1,l=0,h=null,S=null,$=0,x=0,L,b=!0,E=null,i=localStorage.getItem("recreo:chatMuted")==="1";function _(){return i}function z(t){E=t}function J(t){f=t,n=document.createElement("div"),n.id="chat",n.innerHTML=`
     <button type="button" class="chat-fab" data-chat-toggle aria-label="Abrir chat" aria-expanded="false">
       ${u("globo",3)}<span class="chat-badge" data-chat-badge hidden></span>
     </button>

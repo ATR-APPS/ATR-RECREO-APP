@@ -35,11 +35,13 @@ quien desde su pantalla.
 <tr><td><b>Gato</b></td><td>2 jugadores</td><td>Pon tres en línea antes que el otro, al mejor de 3 o de 5 juegos.</td></tr>
 <tr><td><b>Serpientes y escaleras</b></td><td>2 a 4 jugadores</td><td>Tira el dado, sube por las escaleras y llega primero al 100.</td></tr>
 <tr><td><b>Dominó</b></td><td>2 a 4 jugadores</td><td>Gira y acomoda tus fichas en la mesa, y cierra al otro para que no pueda poner.</td></tr>
+<tr><td><b>Ajedrez</b></td><td>2 jugadores</td><td>Acorrala al rey del otro. Si estás aprendiendo, te enseña a dónde puede ir cada pieza.</td></tr>
 </table>
 
-¿Falta gente? Los seis se pueden jugar **con bots**. Y vienen más juegos en camino.
+¿Falta gente? Los siete se pueden jugar **con bots**. Y vienen más juegos en camino.
 
 <div align="center">
+<img src="readme/app-ajedrez.jpg" alt="Una partida de Ajedrez con las jugadas marcadas" width="100%">
 <img src="readme/app-domino.jpg" alt="Una partida de Dominó" width="49%">
 <img src="readme/app-serpientes.jpg" alt="Una partida de Serpientes y escaleras" width="49%">
 <img src="readme/app-naval-patio.jpg" alt="Una batalla de Guerra naval" width="49%">
