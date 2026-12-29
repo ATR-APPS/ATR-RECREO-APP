@@ -21,7 +21,7 @@ invitas a tu banda con un enlace o un código de 4 letras, y todos juegan al mis
 quien desde su pantalla.
 
 <div align="center">
-<img src="readme/app-sala-gato.jpg" alt="La sala, con los juegos y los jugadores conectados" width="100%">
+<img src="readme/app-sala-serpientes.jpg" alt="La sala, con los juegos y los jugadores conectados" width="100%">
 </div>
 
 <br>
@@ -33,11 +33,13 @@ quien desde su pantalla.
 <tr><td><b>Ocho Loco</b></td><td>2 a 4 jugadores</td><td>Iguala el color o el número de la pila y quédate sin cartas.</td></tr>
 <tr><td><b>Guerra naval</b></td><td>2 jugadores</td><td>Esconde tu flota y hunde la del otro a ciegas.</td></tr>
 <tr><td><b>Gato</b></td><td>2 jugadores</td><td>Pon tres en línea antes que el otro, al mejor de 3 o de 5 juegos.</td></tr>
+<tr><td><b>Serpientes y escaleras</b></td><td>2 a 4 jugadores</td><td>Tira el dado, sube por las escaleras y llega primero al 100.</td></tr>
 </table>
 
-¿Falta gente? Los cuatro se pueden jugar **con bots**. Y vienen más juegos en camino.
+¿Falta gente? Los cinco se pueden jugar **con bots**. Y vienen más juegos en camino.
 
 <div align="center">
+<img src="readme/app-serpientes.jpg" alt="Una partida de Serpientes y escaleras" width="100%">
 <img src="readme/app-naval-patio.jpg" alt="Una batalla de Guerra naval" width="49%">
 <img src="readme/app-gato.jpg" alt="Una partida de Gato" width="49%">
 <img src="readme/app-basta-patio.jpg" alt="La hoja de Basta con sus categorías" width="49%">
