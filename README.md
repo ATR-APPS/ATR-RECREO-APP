@@ -54,7 +54,10 @@ quien desde su pantalla.
 
 <br>
 
-No hay que instalar nada: se abre el enlace y ya estás en la sala.
+No hay que instalar nada: se abre el enlace y ya estás en la sala. Si la quieres a la mano, con su propio ícono:
+
+- **iPhone (Safari):** *Compartir* → *Agregar a inicio*.
+- **Android (Chrome):** menú ⋮ → *Instalar app*.
 
 ## Cómo se juega
 
