@@ -2,6 +2,8 @@
 // La ejecuta el navegador del anfitrión (el que tiene la corona); los demás sólo
 // usan view() para dibujar su pantalla a partir del estado guardado en Firebase.
 
+import { isBot, addBot, thinkMs, BOT_LEVELS } from './bots.js?v=9060d69';
+
 export const DEFAULT_CATEGORIES = [
   'Nombre',
   'Apellido',
@@ -17,6 +19,13 @@ const DEFAULT_EXCLUDED = ['K', 'Ñ', 'Q', 'W', 'X', 'Y'];
 
 const SPIN_MS = 1800;
 const LOCK_GRACE_MS = 900;
+const MAX_SEATS = 8;
+// Cuánto tarda un bot en cada categoría (ms) y qué tan seguido se sabe una palabra
+const LEVELS = {
+  easy: { min: 7000, max: 13000, knows: 0.7 },
+  normal: { min: 4500, max: 9000, knows: 0.93 },
+};
+const loadWords = () => import('./basta-words.js?v=9060d69'); // sólo si hay bots
 
 export function defaultSettings() {
   return {
@@ -25,6 +34,7 @@ export function defaultSettings() {
     timeLimit: 0, // 0 = sin límite: sólo termina cuando alguien grita ¡Basta!
     stopSeconds: 5, // cuenta regresiva después del ¡Basta!
     excluded: DEFAULT_EXCLUDED.slice(),
+    botLevel: 'normal',
   };
 }
 
@@ -45,6 +55,50 @@ function startsWithLetter(text, letter) {
   return n[0] === letter.toLowerCase();
 }
 
+// ---------- detección de respuestas que no valen ----------
+
+const letters = (n) => n.replace(/[^a-zñ]/g, '');
+// Categorías donde sí hay respuestas cortas o de puras siglas: It, Up, U2, KFC, BMW…
+const LOOSE = /marca|restaurante|pel[ií]cula|serie|cantante|banda|canci[oó]n|videojuego|personaje|apodo/i;
+const TINY = new Set('te nu ñu ai oz ox li wu xi yu jo bo al ed ty lu tv pc cd dj ny'.split(' '));
+const ACRONYMS = new Set('dvd gps ps3 ps4 ps5 usb led xbox'.split(' '));
+const KEYBOARD = /asdf|sdfg|dfgh|fghj|ghjk|hjkl|qwer|zxcv|xcvb|cvbn/;
+const ROMAN = /^[ivx]+$/;
+const MAX_REPEATS = 2; // Rosa puede ser nombre y color; en más categorías ya es relleno
+
+function checkOne(text, letter, category) {
+  if (!String(text || '').trim()) return 'empty';
+  const n = normalize(text);
+  const only = letters(n);
+  if (!startsWithLetter(text, letter)) return 'letter';
+  const loose = LOOSE.test(category);
+  if (only.length < 2 && !(loose && /\d/.test(n))) return 'short';
+  if (only.length > 1 && new Set(only).size === 1) return 'fake'; // TTTT
+  if (only.length === 2 && !loose && !TINY.has(only)) return 'short';
+  const known = loose ? only.length <= 4 : TINY.has(only) || ACRONYMS.has(n);
+  if (!known && !/[aeiouy]/.test(only)) return 'fake'; // Trrs
+  if (KEYBOARD.test(only)) return 'fake';
+  const words = n.split(' ');
+  if (words.some((w) => !ROMAN.test(w) && (/([a-zñ])\1\1/.test(w) || /[b-df-hj-np-tv-xzñ]{5}/.test(w)))) return 'fake'; // Taaaa, Tasdfgh
+  // Escribir "Color" en Color, o "Fruta" en Fruta o verdura
+  const cat = normalize(category);
+  if (n === cat || cat.split(' o ').includes(n)) return 'category';
+  return 'ok';
+}
+
+// Estado de cada respuesta de una hoja: 'ok' o por qué no vale
+// (empty, letter, short, fake, category, repeat). La usan el anfitrión y la pantalla.
+export function checkSheet(answers, letter, categories) {
+  const seen = {};
+  return categories.map((c, i) => {
+    const status = checkOne(answers?.[i], letter, c);
+    if (status !== 'ok') return status;
+    const n = normalize(answers[i]);
+    seen[n] = (seen[n] || 0) + 1;
+    return seen[n] > MAX_REPEATS ? 'repeat' : 'ok';
+  });
+}
+
 export function sanitizeSettings(input, current) {
   const s = { ...current };
   if (Array.isArray(input.categories)) {
@@ -57,6 +111,7 @@ export function sanitizeSettings(input, current) {
   if ([3, 5, 7, 10].includes(Number(input.rounds))) s.rounds = Number(input.rounds);
   if ([0, 60, 90, 120, 180].includes(Number(input.timeLimit))) s.timeLimit = Number(input.timeLimit);
   if ([3, 5, 10].includes(Number(input.stopSeconds))) s.stopSeconds = Number(input.stopSeconds);
+  if (BOT_LEVELS.includes(input.botLevel)) s.botLevel = input.botLevel;
   if (Array.isArray(input.excluded)) {
     const ex = input.excluded.filter((l) => ALPHABET.includes(l));
     if (ALPHABET.length - ex.length >= 5) s.excluded = [...new Set(ex)];
@@ -68,6 +123,7 @@ export class Basta {
   constructor(room) {
     this.room = room;
     this.settings = defaultSettings();
+    this.bots = [];
     this.reset();
   }
 
@@ -89,7 +145,8 @@ export class Basta {
   }
 
   clearTimer() {
-    if (this.timer) clearTimeout(this.timer);
+    clearTimeout(this.timer);
+    clearTimeout(this.botTimer);
     this.timer = null;
   }
 
@@ -100,6 +157,58 @@ export class Basta {
       fn();
       this.room.broadcast();
     }, ms);
+  }
+
+  // ---------- bots ----------
+
+  seated() {
+    return [...this.room.connectedIds(), ...this.bots.map((b) => b.id)].slice(0, MAX_SEATS);
+  }
+
+  setBots(pid, action, id) {
+    if (pid !== this.room.hostId || this.phase !== 'setup') return;
+    if (action === 'addBot' && this.room.connectedIds().length + this.bots.length < MAX_SEATS) this.bots = addBot(this.bots);
+    if (action === 'removeBot') this.bots = this.bots.filter((b) => b.id !== id);
+  }
+
+  // Decide qué escribirá cada bot y cuándo: una categoría a la vez, en desorden. Si se
+  // las supo todas, grita; si no, deja huecos como cualquiera.
+  async planBots() {
+    const round = this.round;
+    const bots = this.roster.filter(isBot);
+    if (!bots.length) return;
+    const { wordsFor } = await loadWords();
+    if (this.phase !== 'writing' || this.round !== round) return;
+    const lvl = LEVELS[this.settings.botLevel] || LEVELS.normal;
+    this.plan = [];
+    for (const id of bots) {
+      let at = this.room.now() + 1500;
+      const order = this.settings.categories.map((_, i) => i).sort(() => Math.random() - 0.5);
+      for (const i of order) {
+        if (this.answers[id][i]) continue;
+        at += thinkMs(lvl.min, lvl.max);
+        const words = wordsFor(this.settings.categories[i], this.letter);
+        if (words.length && Math.random() < lvl.knows) this.plan.push({ at, id, i, text: words[Math.floor(Math.random() * words.length)] });
+      }
+      this.plan.push({ at: at + thinkMs(), id, shout: true });
+    }
+    this.plan.sort((a, b) => a.at - b.at);
+    this.runBots();
+  }
+
+  runBots() {
+    clearTimeout(this.botTimer);
+    if (this.phase !== 'writing' || !this.plan?.length) return;
+    this.botTimer = setTimeout(() => {
+      const now = this.room.now();
+      while (this.phase === 'writing' && this.plan.length && this.plan[0].at <= now) {
+        const p = this.plan.shift();
+        if (p.shout) this.shout(p.id, this.answers[p.id]);
+        else this.answers[p.id][p.i] = p.text;
+      }
+      this.room.broadcast();
+      this.runBots();
+    }, Math.max(50, this.plan[0].at - this.room.now()));
   }
 
   // ---------- acciones ----------
@@ -128,7 +237,7 @@ export class Basta {
     this.round += 1;
     this.letter = this.pickLetter();
     this.usedLetters.push(this.letter);
-    this.roster = this.room.connectedIds();
+    this.roster = this.seated();
     for (const id of this.roster) if (!(id in this.totals)) this.totals[id] = 0;
     this.answers = {};
     for (const id of this.roster) this.answers[id] = this.settings.categories.map(() => '');
@@ -150,6 +259,7 @@ export class Basta {
     } else {
       this.endsAt = null;
     }
+    this.planBots();
   }
 
   draft(pid, answers, round = this.round) {
@@ -162,8 +272,7 @@ export class Basta {
   shout(pid, answers) {
     if (this.phase !== 'writing' || !this.roster.includes(pid)) return;
     this.draft(pid, answers);
-    const filled = this.answers[pid].every((a) => a.trim().length > 0);
-    if (!filled) return;
+    if (!this.check(pid).every((st) => st === 'ok')) return; // con relleno no se puede gritar
     this.beginStopping(pid);
   }
 
@@ -185,7 +294,7 @@ export class Basta {
     this.phase = 'review';
     this.endsAt = null;
     this.votes = {};
-    this.ready = new Set();
+    this.ready = new Set(this.roster.filter(isBot));
   }
 
   vote(pid, cat, target) {
@@ -227,20 +336,23 @@ export class Basta {
 
   // ---------- calificación ----------
 
-  // Estado de cada respuesta: 'empty' | 'letter' (no empieza con la letra) | 'voted' (rechazada) | 'ok'
+  check(pid) {
+    return checkSheet(this.answers[pid], this.letter, this.settings.categories);
+  }
+
+  // Lo que dice checkSheet, más 'voted' si los demás la rechazaron
   evaluate() {
     const cats = this.settings.categories;
     const voters = this.roster.filter((id) => this.room.isConnected(id));
     const cells = {};
     for (const pid of this.roster) {
+      const checked = this.check(pid);
       cells[pid] = cats.map((_, i) => {
         const text = (this.answers[pid] || [])[i] || '';
         const v = this.votes[`${i}|${pid}`] || [];
         const others = voters.filter((id) => id !== pid).length;
-        let status = 'ok';
-        if (!text.trim()) status = 'empty';
-        else if (!startsWithLetter(text, this.letter)) status = 'letter';
-        else if (others > 0 && v.length * 2 > others) status = 'voted';
+        let status = checked[i];
+        if (status === 'ok' && others > 0 && v.length * 2 > others) status = 'voted';
         return { text, status, votes: v, norm: normalize(text), points: 0, dup: false };
       });
     }
@@ -276,8 +388,8 @@ export class Basta {
   // ---------- guardar / restaurar (para pasar la corona sin perder la partida) ----------
 
   serialize() {
-    const { phase, settings, round, letter, usedLetters, roster, answers, bastaBy, endsAt, votes, roundResult, totals, history } = this;
-    return { phase, settings, round, letter, usedLetters, roster, answers, bastaBy, endsAt, votes, roundResult, totals, history, ready: [...this.ready] };
+    const { bots, phase, settings, round, letter, usedLetters, roster, answers, bastaBy, endsAt, votes, roundResult, totals, history } = this;
+    return { bots, phase, settings, round, letter, usedLetters, roster, answers, bastaBy, endsAt, votes, roundResult, totals, history, ready: [...this.ready] };
   }
 
   hydrate(data) {
@@ -285,7 +397,7 @@ export class Basta {
     Object.assign(this, data);
     this.settings = { ...defaultSettings(), ...(data.settings || {}) };
     this.ready = new Set(data.ready || []);
-    for (const k of ['usedLetters', 'roster', 'history']) this[k] = this[k] || [];
+    for (const k of ['usedLetters', 'roster', 'history', 'bots']) this[k] = this[k] || [];
     for (const k of ['answers', 'votes', 'totals']) this[k] = this[k] || {};
     return this;
   }
@@ -297,12 +409,14 @@ export class Basta {
     else if (this.phase === 'writing' && this.endsAt) this.later(left, () => this.beginStopping(null));
     else if (this.phase === 'stopping') this.later(left, () => this.lockNow());
     else if (this.phase === 'locking') this.later(LOCK_GRACE_MS, () => this.beginReview());
+    if (this.phase === 'writing') this.planBots();
   }
 
   // ---------- vista para cada jugador ----------
 
   view(pid) {
     const base = {
+      bots: this.bots,
       phase: this.phase,
       settings: this.settings,
       round: this.round,
@@ -317,10 +431,10 @@ export class Basta {
       alphabet: ALPHABET,
     };
     if (['writing', 'stopping', 'locking', 'spin'].includes(this.phase)) {
-      // Nadie ve las respuestas ajenas mientras se escribe: sólo cuántas lleva cada quien.
+      // Nadie ve las respuestas ajenas mientras se escribe: sólo cuántas buenas lleva cada quien.
       base.progress = {};
       for (const id of this.roster) {
-        base.progress[id] = (this.answers[id] || []).filter((a) => a.trim()).length;
+        base.progress[id] = this.check(id).filter((st) => st === 'ok').length;
       }
       base.mine = this.answers[pid] || null;
     }

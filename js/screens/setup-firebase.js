@@ -1,4 +1,4 @@
-import { spr } from '../pixel.js?v=89ccc59';
+import { spr } from '../pixel.js?v=9060d69';
 
 // Se muestra sólo mientras falte pegar la configuración de Firebase.
 export function mount(el) {

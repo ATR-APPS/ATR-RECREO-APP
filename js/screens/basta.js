@@ -1,7 +1,9 @@
-import { spr, confetti } from '../pixel.js?v=89ccc59';
-import { sfx } from '../sfx.js?v=89ccc59';
-import { esc, patch, pfp, playerById, toast, playerCards, onlineLabel } from '../ui.js?v=89ccc59';
-import { inviteCard, wireInvite, updateInvite } from './lobby.js?v=89ccc59';
+import { spr, confetti } from '../pixel.js?v=9060d69';
+import { sfx } from '../sfx.js?v=9060d69';
+import { esc, patch, playerById, toast } from '../ui.js?v=9060d69';
+import { checkSheet } from '../games/basta-engine.js?v=9060d69';
+import { mountPrep, updatePrep, unmountPrep } from './prep.js?v=9060d69';
+import { fitWindow, clearFit, spans } from '../fit.js?v=9060d69';
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -24,17 +26,14 @@ export function key(api) {
   return `basta:${grp}:${grp === 'setup' || grp === 'final' ? '' : g.round}`;
 }
 
-function norm(t) {
-  return String(t || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-̂̄-ͯ]/g, '')
-    .normalize('NFC')
-    .replace(/[^a-zñ0-9 ]/g, '')
-    .trim();
-}
-
-const startsOk = (text, letter) => norm(text)[0] === letter?.toLowerCase();
+// Por qué no vale una respuesta (los estados de checkSheet)
+const WHY = {
+  letter: (l) => `va con ${l}`,
+  short: () => 'muy corta',
+  fake: () => 'no es palabra',
+  category: () => 'es la categoría',
+  repeat: () => 'ya la usaste',
+};
 
 function fmt(ms) {
   const s = Math.ceil(ms / 1000);
@@ -87,167 +86,83 @@ const PRESETS = {
 
 views.setup = {
   mount(el, api) {
-    el.innerHTML = `
-      <div class="simple">
-        <div class="box stack">
-          <header class="game-head">
-            ${spr('hoja', 3)}
-            <div>
-              <h2 class="game-title">Basta</h2>
-              <p class="small muted">Sale una letra y escribes una palabra por categoría.</p>
-            </div>
-          </header>
-
-          <section class="lobby-players">
-            <div class="set-head"><h4>Jugadores</h4><span class="muted small" data-pcount></span></div>
-            <div class="pgrid" data-pgrid></div>
-          </section>
-
-          <div class="row nowrap">
-            <input class="field small grow" data-link readonly aria-label="Enlace de invitación">
-            <button class="btn yellow small" data-copy>Copiar enlace</button>
-          </div>
-
-          <div data-start></div>
-
-          <details class="fold" data-settings>
-            <summary><span>Ajustes</span><span class="fold-sum" data-summary></span></summary>
-            <div class="fold-body settings">
-              <section class="set-group">
-                <h4>Partida</h4>
-                <div class="set-row"><span>Rondas</span><div class="seg joined" data-seg="rounds"></div></div>
-                <div class="set-row"><span>Tiempo por ronda</span><div class="seg joined" data-seg="timeLimit"></div></div>
-                <div class="set-row"><span>Tiempo extra tras ¡Basta!</span><div class="seg joined" data-seg="stopSeconds"></div></div>
-              </section>
-
-              <section class="set-group">
-                <div class="set-head"><h4>Categorías</h4><span class="muted small" data-cat-count></span></div>
-                <div class="set-row" data-presets><span>Usar lista</span><div class="seg joined">
-                  ${Object.keys(PRESETS).map((k) => `<button data-preset="${esc(k)}">${esc(k)}</button>`).join('')}
-                </div></div>
-                <div class="chips" data-cats></div>
-                <form class="add-cat" data-add-cat autocomplete="off">
-                  <input class="field small grow" name="c" maxlength="24" placeholder="Escribe otra categoría…" aria-label="Nueva categoría">
-                  <button class="btn small" type="submit">+ Agregar</button>
-                </form>
-              </section>
-
-              <section class="set-group">
-                <div class="set-head"><h4>Letras</h4><span class="muted small" data-letter-count></span></div>
-                <p class="small muted">Toca una letra para quitarla o ponerla.</p>
-                <div class="letters" data-letters></div>
-              </section>
-            </div>
-          </details>
-
-          <details class="fold">
-            <summary>¿Cómo se juega?</summary>
-            <ol class="small fold-body rules">
-              <li>Sale una letra al azar.</li>
-              <li>Escribe una palabra con esa letra en cada categoría.</li>
-              <li>Cuando llenes todo, presiona <b>¡BASTA!</b> Los demás tienen unos segundos para terminar.</li>
-              <li>Se revisa entre todos: <b>100</b> si nadie más la puso, <b>50</b> si se repite, <b>0</b> si no vale.</li>
-            </ol>
-          </details>
-        </div>
-      </div>`;
-    wireInvite(el, api);
+    mountPrep(el, api, {
+      id: 'basta',
+      bots: 8,
+      go: '¡A jugar!',
+      wait: 'empiece',
+      options: [
+        { key: 'rounds', label: 'Rondas', icon: 'bandera', values: [[3, '3'], [5, '5'], [7, '7'], [10, '10']] },
+        { key: 'timeLimit', label: 'Tiempo por ronda', icon: 'reloj', values: [[0, 'Sin límite'], [60, '1 min'], [90, '1:30 min'], [120, '2 min'], [180, '3 min']] },
+        { key: 'stopSeconds', label: 'Tiempo tras ¡Basta!', icon: 'aviso', values: [[3, '3 seg'], [5, '5 seg'], [10, '10 seg']] },
+        { key: 'categories', label: 'Categorías', icon: 'lapiz', values: Object.entries(PRESETS).map(([name, cats]) => [cats, name]), see: 'categorias' },
+        { key: 'botLevel', label: 'Nivel de los bots', icon: 'robot', values: [['easy', 'Fácil'], ['normal', 'Normal']] },
+      ],
+      sheets: [
+        {
+          id: 'categorias',
+          icon: 'lapiz',
+          title: 'Categorías',
+          sub: (g) => {
+            const list = Object.keys(PRESETS).find((k) => PRESETS[k].join('|') === g.settings.categories.join('|'));
+            return `${list ? `Lista ${list}: ` : ''}${g.settings.categories.length} por ronda`;
+          },
+          html: '<ol class="pp-list" data-cats></ol>',
+        },
+        {
+          id: 'letras',
+          label: 'Letras',
+          icon: 'letras',
+          title: 'Letras',
+          value: (g, host) => (host ? 'Elegir letras' : 'Ver letras'),
+          note: (g) => `${g.alphabet.length - g.settings.excluded.length} en juego`,
+          sub: (g, host) => (host ? 'Toca una letra para quitarla o ponerla.' : 'Las letras apagadas no salen.'),
+          html: `<div class="letters" data-letters></div>`,
+        },
+      ],
+      rules: [
+        `Sale una letra al azar.`,
+        `Escribe una palabra con esa letra en cada categoría.`,
+        `Cuando llenes todo, presiona <b>¡BASTA!</b> Los demás tienen unos segundos para terminar.`,
+        `Se revisa entre todos: <b>100</b> si nadie más la puso, <b>50</b> si se repite, <b>0</b> si no vale.`,
+      ],
+    });
 
     const send = (patchObj) => {
       sfx.click();
       api.game('settings', { ...api.state.game.settings, ...patchObj });
     };
 
-    el.querySelector('[data-add-cat]').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const v = e.target.c.value.trim();
-      if (!v) return;
-      const cats = api.state.game.settings.categories;
-      if (cats.length >= 12) return toast('Máximo 12 categorías', 'err');
-      if (cats.some((c) => norm(c) === norm(v))) return toast('Esa ya está', 'err');
-      send({ categories: [...cats, v] });
-      e.target.c.value = '';
-    });
-
     el.addEventListener('click', (e) => {
+      if (!api.isHost()) return;
       const t = e.target;
-      const rm = t.closest('[data-rm]');
-      if (rm && api.isHost()) {
-        const cats = api.state.game.settings.categories.filter((_, i) => i !== Number(rm.dataset.rm));
-        if (cats.length < 2) return toast('Deja al menos 2 categorías', 'err');
-        return send({ categories: cats });
-      }
-      const pr = t.closest('[data-preset]');
-      if (pr && api.isHost()) return send({ categories: PRESETS[pr.dataset.preset].slice() });
-      const sg = t.closest('[data-val]');
-      if (sg && api.isHost()) return send({ [sg.closest('[data-seg]').dataset.seg]: Number(sg.dataset.val) });
       const lt = t.closest('[data-letter]');
-      if (lt && api.isHost()) {
+      if (lt) {
         const ex = new Set(api.state.game.settings.excluded);
         const l = lt.dataset.letter;
         ex.has(l) ? ex.delete(l) : ex.add(l);
         if (api.state.game.alphabet.length - ex.size < 5) return toast('Deja al menos 5 letras', 'err');
         return send({ excluded: [...ex] });
       }
-      if (t.closest('[data-go]')) {
-        sfx.land();
-        api.game('start');
-      }
-      if (t.closest('[data-change]')) api.closeGame();
     });
   },
 
   update(api) {
     const el = document.getElementById('screen');
-    const s = api.state;
-    const g = s.game;
+    const g = api.state.game;
     const host = api.isHost();
     const st = g.settings;
-    updateInvite(el, api);
+    updatePrep(api);
 
-    const time = st.timeLimit ? `${st.timeLimit / 60 >= 1 && st.timeLimit % 60 === 0 ? st.timeLimit / 60 + ' min' : fmt(st.timeLimit * 1000)} por ronda` : 'sin límite';
-    patch(el.querySelector('[data-summary]'), `${st.rounds} rondas · ${st.categories.length} categorías · ${time}`);
-
-    patch(el.querySelector('[data-pcount]'), onlineLabel(s));
-    patch(el.querySelector('[data-pgrid]'), playerCards(s));
-
-    patch(
-      el.querySelector('[data-cats]'),
-      st.categories.map((c, i) => `<span class="chip">${esc(c)}${host ? `<button data-rm="${i}" aria-label="Quitar ${esc(c)}">✕</button>` : ''}</span>`).join(''),
-    );
-    el.querySelector('[data-add-cat]').hidden = !host;
-    el.querySelector('[data-presets]').hidden = !host;
-    patch(el.querySelector('[data-cat-count]'), `${st.categories.length} de 12`);
-    const active = Object.keys(PRESETS).find((k) => PRESETS[k].join('|') === st.categories.join('|'));
-    el.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === active)));
-    patch(el.querySelector('[data-letter-count]'), `${g.alphabet.length - st.excluded.length} de ${g.alphabet.length} en juego`);
-
-    const seg = (name, opts) =>
-      patch(
-        el.querySelector(`[data-seg="${name}"]`),
-        opts.map(([v, label]) => `<button data-val="${v}" aria-pressed="${st[name] === v}" ${host ? '' : 'disabled'}>${label}</button>`).join(''),
-      );
-    seg('rounds', [[3, '3'], [5, '5'], [7, '7'], [10, '10']]);
-    seg('timeLimit', [[0, 'Sin límite'], [60, '1 min'], [90, '1:30'], [120, '2 min'], [180, '3 min']]);
-    seg('stopSeconds', [[3, '3 s'], [5, '5 s'], [10, '10 s']]);
-
+    patch(el.querySelector('[data-cats]'), st.categories.map((c) => `<li>${esc(c)}</li>`).join(''));
     patch(
       el.querySelector('[data-letters]'),
       g.alphabet
         .map((l) => `<button data-letter="${l}" class="${st.excluded.includes(l) ? 'off' : ''}" ${host ? '' : 'disabled'} aria-pressed="${!st.excluded.includes(l)}">${l}</button>`)
         .join(''),
     );
-
-    const online = s.players.filter((p) => p.online).length;
-    patch(
-      el.querySelector('[data-start]'),
-      host
-        ? `<button class="btn green big block" data-go>¡A jugar!</button>
-           ${online < 2 ? '<p class="small muted center">Manda el enlace a tus amigos. También puedes empezar solo para probar.</p>' : ''}
-           <button class="link-btn" data-change>Cambiar de juego</button>`
-        : `<p class="center">Esperando a que <b>${esc(playerById(s, s.hostId).name)}</b> empiece…</p>`,
-    );
   },
+  unmount: unmountPrep,
 };
 
 // ---------------------------------------------------------------------------
@@ -258,21 +173,23 @@ views.spin = {
   mount(el, api) {
     const g = api.state.game;
     el.innerHTML = `
-      <div class="spin-stage">
-        <div class="small muted-light display">${roundLabel(g)}</div>
-        <div class="letter-tile big" data-tile><span>?</span></div>
-        <div class="display cream" data-caption>Sacando letra…</div>
+      <div class="prep wr g-basta">
+        <div class="box prep-box wr-spin">
+          <p class="wr-round">${roundLabel(g)}</p>
+          <div class="letter-tile" data-tile><span>?</span></div>
+          <p class="wr-cap" data-caption>Sacando letra…</p>
+        </div>
       </div>`;
+    fitWindow(() => {});
 
-    const tile = el.querySelector('[data-tile]');
-    const span = tile.querySelector('span');
+    const span = el.querySelector('[data-tile] span');
     const pool = g.alphabet.filter((l) => !g.settings.excluded.includes(l));
     let last = '';
     const spinOnce = () => {
       const left = api.remaining(g.endsAt) ?? 0;
       if (left <= 300) {
         span.textContent = g.letter;
-        patch(el.querySelector('[data-caption]'), `Letra <span style="color:var(--yellow)">${g.letter}</span>`);
+        patch(el.querySelector('[data-caption]'), `¡Con la <b>${g.letter}</b>!`);
         sfx.land();
         return;
       }
@@ -285,56 +202,60 @@ views.spin = {
     };
     spinOnce();
   },
+  unmount: clearFit,
 };
 
 // ---------------------------------------------------------------------------
 // 3. A escribir
 // ---------------------------------------------------------------------------
 
+// Mismo panel que el menú previo: letra arriba, categorías como tarjetas, y al lado
+// los jugadores con su avance y el botón de ¡Basta!, que ocupa lo que sobre.
 views.play = {
   mount(el, api) {
     const s = api.state;
     const g = s.game;
-    const me = s.me;
-    const playing = g.roster.includes(me);
-    this.answers = (g.mine || g.settings.categories.map(() => '')).slice();
+    const cats = g.settings.categories;
+    const playing = g.roster.includes(s.me);
+    this.answers = (g.mine || cats.map(() => '')).slice();
     this.lastPhase = null;
     this.lastCount = null;
     this.sendTimer = null;
 
     el.innerHTML = `
-      <div class="stack" data-play>
-        <div class="box plum shadow round-head">
-          <div class="letter-tile sm"><span>${g.letter}</span></div>
-          <div class="info">
-            <div class="k">${roundLabel(g)}</div>
-            <div class="v">Con la <span style="color:var(--yellow)">${g.letter}</span></div>
+      <div class="prep wr g-basta" data-play>
+        <div class="box prep-box">
+          <header class="pp-hero" data-hero>
+            <span class="pp-art"><span class="letter-tile"><span>${g.letter}</span></span></span>
+            <div class="pp-about" data-head aria-live="polite"></div>
+            <div class="wr-time" data-timer hidden></div>
+          </header>
+
+          ${
+            playing
+              ? `<form class="wr-cats ${cats.length > 8 ? 'many' : ''}" data-sheet autocomplete="off" spellcheck="false">
+                  ${cats
+                    .map(
+                      (c, i) => `<label class="wr-cat" data-cat="${i}">
+                        <span class="wr-name"><b>${esc(c)}</b><span data-state></span></span>
+                        <input data-i="${i}" maxlength="40" value="${esc(this.answers[i] || '')}" placeholder="${g.letter}…" autocapitalize="sentences" autocomplete="off" autocorrect="off" enterkeyhint="next">
+                      </label>`,
+                    )
+                    .join('')}
+                </form>`
+              : `<div class="wr-bench">${spr('reloj', 5)}<p>Llegaste a media ronda.<br>Entras en la siguiente.</p></div>`
+          }
+
+          <div class="wr-side ${g.roster.length > 4 ? 'crowd' : ''}">
+            <section class="wr-players">
+              <h4>Jugadores</h4>
+              <div class="wr-racers" data-racers style="--n:${g.roster.length}"></div>
+            </section>
+            ${playing ? `<button type="button" class="btn red wr-basta" data-basta disabled><span>¡BASTA!<small data-left></small></span></button>` : ''}
           </div>
-          <div class="timer" data-timer></div>
         </div>
-
-        <div class="racers" data-racers></div>
-
-        <div class="stop-banner" data-banner></div>
-
-        ${
-          playing
-            ? `<div class="box notebook shadow">
-                 <form class="sheet-form" data-sheet autocomplete="off" spellcheck="false">
-                   ${g.settings.categories
-                     .map(
-                       (c, i) => `<div class="cat" data-cat="${i}">
-                          <label class="cat-lbl" for="c${i}"><span>${esc(c)}</span><span class="state" data-state></span></label>
-                          <input class="field" id="c${i}" data-i="${i}" maxlength="40" value="${esc(this.answers[i] || '')}" placeholder="${g.letter}…" autocapitalize="sentences" autocomplete="off" autocorrect="off" enterkeyhint="next">
-                        </div>`,
-                     )
-                     .join('')}
-                 </form>
-               </div>
-               <div class="basta-dock"><button class="btn red basta-btn" data-basta disabled>¡BASTA!<small data-left></small></button></div>`
-            : `<div class="box shadow center stack">${spr('reloj', 4)}<p>Llegaste a media ronda: esta te toca verla desde la banca. Entras en la siguiente.</p></div>`
-        }
       </div>`;
+    fitWindow(() => {});
 
     if (playing) {
       const form = el.querySelector('[data-sheet]');
@@ -344,17 +265,19 @@ views.play = {
         this.refreshCells(api);
         this.queueSend(api);
       });
+      form.addEventListener('focusin', () => this.refreshCells(api));
+      form.addEventListener('focusout', () => setTimeout(() => form.isConnected && this.refreshCells(api)));
       form.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
-        const i = Number(e.target.dataset.i);
-        const next = form.querySelector(`[data-i="${i + 1}"]`) || form.querySelector('[data-i]:not([value])');
+        // Enter pasa a la siguiente; al final, a la primera que quedó vacía
+        const fields = [...form.querySelectorAll('[data-i]')];
+        const next = fields[Number(e.target.dataset.i) + 1] || fields.find((f) => !f.value.trim());
         if (next) next.focus();
         else e.target.blur();
       });
       form.addEventListener('submit', (e) => e.preventDefault());
       el.querySelector('[data-basta]').addEventListener('click', () => {
-        if (!this.answers.every((a) => a.trim())) return;
         sfx.basta();
         api.game('basta', this.answers);
       });
@@ -362,11 +285,19 @@ views.play = {
       // enfoca el primer campo vacío en escritorio
       if (window.innerWidth >= 900) {
         const first = this.answers.findIndex((a) => !a.trim());
-        form.querySelector(`[data-i="${first < 0 ? 0 : first}"]`)?.focus();
+        form.querySelector(`[data-i="${first < 0 ? 0 : first}"]`)?.focus({ preventScroll: true });
       }
     }
 
+    this.head(`<h2>Con la ${g.letter}</h2><p>${roundLabel(g)}</p>`);
     every(200, () => this.tick(api));
+  },
+
+  // Texto de la tarjeta de arriba; stop: alguien gritó o se acabó el tiempo
+  head(html, stop = false) {
+    const el = document.getElementById('screen');
+    el.querySelector('[data-hero]').classList.toggle('stop', stop);
+    patch(el.querySelector('[data-head]'), html);
   },
 
   queueSend(api) {
@@ -382,68 +313,65 @@ views.play = {
   refreshCells(api) {
     const el = document.getElementById('screen');
     const g = api.state.game;
-    let filled = 0;
+    const checked = checkSheet(this.answers, g.letter, g.settings.categories);
+    const filled = checked.filter((st) => st === 'ok').length;
     el.querySelectorAll('[data-cat]').forEach((c) => {
-      const i = Number(c.dataset.cat);
-      const v = (this.answers[i] || '').trim();
-      const good = v && startsOk(v, g.letter);
-      const bad = v && !good;
-      if (v) filled++;
-      c.classList.toggle('good', !!good);
-      c.classList.toggle('bad', !!bad);
-      patch(c.querySelector('[data-state]'), good ? spr('palomita', 2) : bad ? `<span class="warn">no empieza con ${g.letter}</span>` : '');
+      const st = checked[Number(c.dataset.cat)];
+      // A media palabra sólo se avisa si la letra no es; lo demás, al salir del campo
+      const typing = c.contains(document.activeElement) && st !== 'letter';
+      const good = st === 'ok';
+      const bad = !good && st !== 'empty' && !typing;
+      c.classList.toggle('good', good);
+      c.classList.toggle('bad', bad);
+      patch(c.querySelector('[data-state]'), good ? spr('palomita', 2) : bad ? WHY[st](g.letter) : '');
     });
     const btn = el.querySelector('[data-basta]');
     if (btn) {
-      const left = g.settings.categories.length - filled;
+      const total = g.settings.categories.length;
+      const left = total - filled;
       const canShout = left === 0 && g.phase === 'writing';
       btn.disabled = !canShout;
       btn.classList.toggle('ready', canShout);
+      btn.style.setProperty('--fill', filled / total); // se va llenando de rojo
       patch(
         el.querySelector('[data-left]'),
-        g.phase !== 'writing' ? 'Alguien ya gritó' : left === 0 ? '¡Todo listo, grítalo!' : `Te falta${left === 1 ? '' : 'n'} ${left}`,
+        g.phase !== 'writing' ? (g.bastaBy ? 'Alguien ya gritó' : 'Se acabó el tiempo') : left === 0 ? '¡Todo listo, grítalo!' : `Te falta${left === 1 ? '' : 'n'} ${left}`,
       );
     }
   },
 
   tick(api) {
     const g = api.state.game;
-    const el = document.getElementById('screen');
-    const t = el.querySelector('[data-timer]');
+    const t = document.querySelector('#screen [data-timer]');
     if (!t) return;
     const left = api.remaining(g.endsAt);
-    if (g.phase === 'writing' && left != null) {
-      patch(t, `${spr('reloj', 2)}<span>${fmt(left)}</span>`);
-      t.classList.toggle('hurry', left < 10000);
-    } else {
-      patch(t, '');
-      t.classList.remove('hurry');
-    }
-    if (g.phase === 'stopping') {
-      const n = Math.max(0, Math.ceil(left / 1000));
-      const c = el.querySelector('[data-count]');
-      if (c) patch(c, String(n));
-      if (n !== this.lastCount) {
-        this.lastCount = n;
-        if (n > 0) sfx.count(n);
-      }
+    const stopping = g.phase === 'stopping';
+    const n = Math.max(0, Math.ceil(left / 1000));
+    t.hidden = left == null || !(stopping || g.phase === 'writing');
+    t.classList.toggle('hurry', stopping || left < 10000);
+    if (!t.hidden) patch(t, stopping ? `<b>${n}</b>` : `${spr('reloj', 2)}<b>${fmt(left)}</b>`);
+    if (stopping && n !== this.lastCount) {
+      this.lastCount = n;
+      if (n > 0) sfx.count(n);
     }
   },
 
   update(api) {
     const s = api.state;
     const g = s.game;
-    const el = document.getElementById('screen');
+    const total = g.settings.categories.length;
 
-    // Barras de progreso de cada quien
+    // Avance de cada quien
     patch(
-      el.querySelector('[data-racers]'),
+      document.querySelector('#screen [data-racers]'),
       g.roster
         .map((id) => {
           const p = playerById(s, id);
           const n = g.progress?.[id] || 0;
-          const total = g.settings.categories.length;
-          return `<span class="racer ${n === total ? 'done' : ''}" title="${esc(p.name)}">${spr(p.avatar, 2)}<span>${esc(id === s.me ? 'Tú' : p.name)}</span><b>${n}/${total}</b></span>`;
+          return `<div class="wr-racer ${id === s.me ? 'me' : ''} ${n === total ? 'done' : ''}" title="${esc(p.name)}">
+            ${spr(p.avatar, 2)}<span class="nm">${esc(id === s.me ? 'Tú' : p.name)}</span><b>${n}/${total}</b>
+            <i style="--p:${n / total}"></i>
+          </div>`;
         })
         .join(''),
     );
@@ -455,43 +383,36 @@ views.play = {
       if (g.phase === 'locking') this.onLock(api);
     }
     this.refreshCells(api);
+    this.tick(api);
   },
 
   onStop(api, prev) {
     const s = api.state;
     const g = s.game;
-    const el = document.getElementById('screen');
     const who = g.bastaBy ? playerById(s, g.bastaBy) : null;
     const mine = g.bastaBy === s.me;
     if ((prev === 'writing' || prev === null) && !mine) sfx.basta();
-    patch(
-      el.querySelector('[data-banner]'),
-      `<div class="box plum shadow">
-        <div class="row nowrap">${who ? pfp(who.avatar, 2) : spr('reloj', 2)}
-          <div><div class="display" style="color:var(--yellow)">¡BASTA!${who && !mine ? ` <span class="small cream">de ${esc(who.name)}</span>` : ''}${!who ? ' <span class="small cream">se acabó el tiempo</span>' : ''}</div>
-          <div class="small">${mine ? 'Los demás tienen unos segundos…' : '¡Rápido, termina lo que puedas!'}</div></div></div>
-        <div class="count" data-count></div>
-      </div>`,
+    this.head(
+      `<h2>${who ? '¡BASTA!' : '¡Se acabó el tiempo!'}</h2>
+       <p>${mine ? 'Los demás tienen unos segundos…' : `${who ? `${esc(who.name)} ya terminó. ` : ''}¡Rápido, acaba lo que puedas!`}</p>`,
+      true,
     );
     this.queueSend(api);
   },
 
   onLock(api) {
-    const el = document.getElementById('screen');
-    el.querySelectorAll('[data-i]').forEach((i) => {
+    document.querySelectorAll('#screen [data-i]').forEach((i) => {
       i.disabled = true;
       i.blur();
     });
     api.game('draft', this.answers);
     sfx.lock();
-    patch(
-      el.querySelector('[data-banner]'),
-      `<div class="box plum shadow"><div class="row nowrap">${spr('lapiz', 2)}<div class="display">¡Lápices abajo!</div></div><div class="dots"><i></i><i></i><i></i></div></div>`,
-    );
+    this.head('<h2>¡Lápices abajo!</h2><p>Juntando las hojas…</p>', true);
   },
 
   unmount() {
     clearTimeout(this.sendTimer);
+    clearFit();
   },
 };
 
@@ -500,28 +421,35 @@ views.play = {
 // ---------------------------------------------------------------------------
 
 function cellBadge(c) {
-  if (c.status === 'empty') return `<span class="pts p0">0</span>`;
   if (c.status !== 'ok') return `<span class="pts p0">0</span>`;
   return c.dup ? `<span class="pts p50">50</span>` : `<span class="pts">100</span>`;
 }
 
+// Mismo panel que al escribir: una tarjeta por categoría (con scroll dentro de su
+// sección si no caben) y al lado quién ya terminó de revisar, con sus puntos.
 views.review = {
   mount(el, api) {
-    const s = api.state;
-    const g = s.game;
+    const g = api.state.game;
     el.innerHTML = `
-      <div class="stack">
-        <div class="box plum shadow round-head">
-          <div class="letter-tile sm"><span>${g.letter}</span></div>
-          <div class="info">
-            <div class="k">${roundLabel(g)}</div>
-            <div class="v">¡A revisar!</div>
-            <p class="small" style="margin-top:var(--u)">Toca ${spr('tache', 1)} en lo que no valga.</p>
+      <div class="prep wr rv g-basta ${g.roster.length === 1 ? 'alone' : ''}">
+        <div class="box prep-box">
+          <header class="pp-hero">
+            <span class="pp-art"><span class="letter-tile"><span>${g.letter}</span></span></span>
+            <div class="pp-about"><h2>¡A revisar!</h2><p>${roundLabel(g)}. Toca ${spr('tache', 1)} si una palabra no vale.</p></div>
+          </header>
+          <div class="rv-cats" data-grid>
+            ${g.settings.categories.map((c, i) => `<section class="rv-cat"><h3 class="wr-name"><b>${esc(c)}</b></h3><div data-answers="${i}"></div></section>`).join('')}
+          </div>
+          <div class="wr-side ${g.roster.length > 4 ? 'crowd' : ''}">
+            <section class="wr-players">
+              <div class="set-head"><h4>Jugadores</h4><span class="muted small" data-waiting></span></div>
+              <div class="wr-racers" data-racers style="--n:${g.roster.length}"></div>
+            </section>
+            <div class="rv-go" data-dock></div>
           </div>
         </div>
-        <div class="review-grid" data-grid></div>
-        <div class="ready-dock"><div class="box plum shadow" data-dock></div></div>
       </div>`;
+    fitWindow(() => this.layout());
 
     el.addEventListener('click', (e) => {
       const v = e.target.closest('[data-vote]');
@@ -541,120 +469,153 @@ views.review = {
     });
   },
 
+  layout() {
+    const list = document.querySelector('#screen [data-grid]');
+    if (!list) return;
+    list.classList.remove('scrolls');
+    list.classList.toggle('scrolls', list.scrollHeight > list.clientHeight + 1);
+  },
+
   update(api) {
     const s = api.state;
     const g = s.game;
     const el = document.getElementById('screen');
     const me = s.me;
     const inRoster = g.roster.includes(me);
+    const focus = document.activeElement?.dataset?.vote; // al votar se rehace la fila
 
-    patch(
-      el.querySelector('[data-grid]'),
-      g.settings.categories
-        .map((cat, i) => {
-          const rows = g.roster
-            .map((pid) => {
-              const p = playerById(s, pid);
-              const c = g.cells[pid][i];
-              const voted = c.votes.includes(me);
-              const canVote = inRoster && pid !== me && c.status !== 'empty' && c.status !== 'letter';
-              const reason =
-                c.status === 'empty' ? 'sin respuesta' : c.status === 'letter' ? `no empieza con ${g.letter}` : c.status === 'voted' ? 'los demás dijeron que no' : '';
-              return `<div class="ans ${c.status === 'empty' ? 'empty' : ''} ${c.status === 'voted' || c.status === 'letter' ? 'rejected' : ''} ${pid === me ? 'mine' : ''}">
-                ${pfp(p.avatar, 2)}
-                <div><span class="txt">${c.text ? esc(c.text) : '—'}</span><span class="who">${esc(pid === me ? 'Tú' : p.name)}${reason ? ` · ${reason}` : ''}</span></div>
-                ${cellBadge(c)}
-                <button class="vote" data-vote="${i}|${pid}" aria-pressed="${voted}" ${canVote ? '' : 'disabled'} title="No vale">${spr('tache', 1)}${c.votes.length || ''}</button>
-              </div>`;
-            })
-            .join('');
-          return `<div class="box shadow rev-cat"><h3>${esc(cat)}</h3>${rows}</div>`;
+    g.settings.categories.forEach((_, i) => {
+      const blank = g.roster.filter((pid) => g.cells[pid][i].status === 'empty');
+      const rows = g.roster
+        .filter((pid) => !blank.includes(pid))
+        .map((pid) => {
+          const p = playerById(s, pid);
+          const c = g.cells[pid][i];
+          const canVote = inRoster && pid !== me && (c.status === 'ok' || c.status === 'voted');
+          const why = c.status === 'voted' ? 'no se la valieron' : WHY[c.status]?.(g.letter);
+          return `<div class="rv-ans ${pid === me ? 'mine' : ''} ${c.status === 'ok' ? '' : 'no'}">
+            ${spr(p.avatar, 2)}
+            <div class="rv-txt"><b>${esc(c.text)}</b><small>${esc(pid === me ? 'Tú' : p.name)}${why ? `: <em>${why}</em>` : ''}</small></div>
+            ${canVote ? `<button type="button" class="rv-vote" data-vote="${i}|${esc(pid)}" aria-pressed="${c.votes.includes(me)}" aria-label="No vale: ${esc(c.text)}" title="No vale">${spr('tache', 2)}${c.votes.length || ''}</button>` : c.votes.length ? `<span class="rv-count">${spr('tache', 1)}${c.votes.length}</span>` : ''}
+            ${cellBadge(c)}
+          </div>`;
         })
-        .join(''),
-    );
+        .join('');
+      const none = blank.length
+        ? `<p class="rv-none">${blank.map((id) => `<span title="${esc(playerById(s, id).name)}">${spr(playerById(s, id).avatar, 1)}</span>`).join('')}Sin respuesta</p>`
+        : '';
+      patch(el.querySelector(`[data-answers="${i}"]`), rows + none);
+    });
+    if (focus && !document.activeElement?.dataset?.vote) el.querySelector(`[data-vote="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 
     const ready = new Set(g.ready);
     const amReady = ready.has(me);
-    const waiting = g.roster.filter((id) => playerById(s, id).online && !ready.has(id)).length;
+    const people = g.roster.filter((id) => playerById(s, id).online && !playerById(s, id).bot);
+    const waiting = people.filter((id) => !ready.has(id)).length;
+    patch(el.querySelector('[data-waiting]'), waiting === 0 ? 'Calificando…' : `Falta${waiting === 1 ? '' : 'n'} ${waiting}`);
+    patch(
+      el.querySelector('[data-racers]'),
+      g.roster
+        .map((id) => {
+          const p = playerById(s, id);
+          const pts = g.cells[id].reduce((sum, c) => sum + c.points, 0);
+          return `<div class="wr-racer ${id === me ? 'me' : ''} ${ready.has(id) ? 'ok' : ''}" title="${esc(p.name)}${ready.has(id) ? ': listo' : ''}">
+            ${spr(p.avatar, 2)}<span class="nm">${esc(id === me ? 'Tú' : p.name)}</span>${ready.has(id) ? spr('palomita', 2) : '<u></u>'}<b>${pts}</b>
+          </div>`;
+        })
+        .join(''),
+    );
+    // "Calificar ya" sólo hace falta si hay que dejar de esperar a otra persona
+    const force = api.isHost() && (people.some((id) => id !== me) || !inRoster);
     patch(
       el.querySelector('[data-dock]'),
-      `<div class="ready-faces">${g.roster.map((id) => `<span class="pfp ${ready.has(id) ? 'on' : ''}" title="${esc(playerById(s, id).name)}">${spr(playerById(s, id).avatar, 2)}</span>`).join('')}</div>
-       <span class="small">${waiting === 0 ? 'Calificando…' : `Faltan ${waiting} por dar el visto bueno`}</span>
-       <div class="row gap-s">
-         ${api.isHost() ? `<button class="btn" data-force>Calificar ya</button>` : ''}
-         ${inRoster ? `<button class="btn ${amReady ? 'yellow' : 'green'}" data-ready>${amReady ? 'Esperar, sigo viendo' : '¡Listo!'}</button>` : ''}
-       </div>`,
+      `${force ? `<button type="button" class="btn" data-force>Calificar ya</button>` : ''}
+       ${inRoster ? `<button type="button" class="btn ${amReady ? 'yellow' : 'green'} rv-ready" data-ready><span>${amReady ? 'Seguir viendo' : '¡Listo!'}<small>${amReady ? 'Esperando a los demás' : 'Ya revisé todo'}</small></span></button>` : ''}`,
     );
+    this.layout();
   },
+
+  unmount: clearFit,
 };
 
 // ---------------------------------------------------------------------------
 // 5. Resultados de la ronda
 // ---------------------------------------------------------------------------
 
-function standings(api, { showPlus = true } = {}) {
-  const s = api.state;
-  const g = s.game;
+// Lugares por puntos totales; si hay empate comparten número.
+function ranking(g) {
   const ids = Object.keys(g.totals).sort((a, b) => g.totals[b] - g.totals[a]);
-  let pos = 0;
-  let prevScore = null;
-  return ids
-    .map((id, i) => {
-      if (g.totals[id] !== prevScore) pos = i + 1;
-      prevScore = g.totals[id];
+  return ids.map((id) => ({ id, total: g.totals[id], pos: ids.findIndex((x) => g.totals[x] === g.totals[id]) + 1 }));
+}
+
+function rankRows(s, rank) {
+  return rank
+    .map(({ id, total, pos }) => {
       const p = playerById(s, id);
-      const plus = g.roundPoints?.[id];
-      return `<div class="stand ${id === s.me ? 'me' : ''}">
-        <span class="pos">${pos}</span>
-        ${pfp(p.avatar, 2, { crown: pos === 1 && g.totals[id] > 0 })}
-        <span class="nm">${esc(p.name)}</span>
-        <span class="plus">${showPlus && plus != null ? `+${plus}` : ''}</span>
-        <span class="total" data-total="${id}">${g.totals[id]}</span>
+      return `<div class="wr-racer ${id === s.me ? 'me' : ''}" title="${esc(p.name)}">
+        <span class="rk ${pos === 1 && total > 0 ? 'top' : ''}">${pos}</span>${spr(p.avatar, 2)}<span class="nm">${esc(id === s.me ? 'Tú' : p.name)}</span><b>${total}</b>
       </div>`;
     })
     .join('');
 }
 
+// Título según quién tiene más puntos: gana uno, hay empate o nadie sumó.
+function headline(s, points, what) {
+  const best = Math.max(0, ...Object.values(points));
+  const top = Object.keys(points).filter((id) => points[id] === best);
+  if (!best) return 'Nadie sumó puntos';
+  if (top.length > 1) return `¡Empate${what ? ` en ${what}` : ''}!`;
+  const tail = what ? ` ${what}` : '';
+  return top[0] === s.me ? `¡Ganaste${tail}!` : `¡${esc(playerById(s, top[0]).name)} ${what ? 'ganó' : 'gana'}${tail}!`;
+}
+
+const waitHost = (s) => `<p class="rs-wait">Esperando a que ${esc(playerById(s, s.hostId).name)} siga…</p>`;
+
+// Una sola hoja con dos acomodos (los decide layout): tabla, o una tarjeta por jugador
+// cuando la pantalla es vertical, no caben las columnas o casi nadie juega.
 views.results = {
   mount(el, api) {
     const s = api.state;
     const g = s.game;
-    const last = g.round >= g.settings.rounds;
+    const cats = g.settings.categories;
+    const rank = ranking(g);
+    this.last = g.round >= g.settings.rounds;
     el.innerHTML = `
-      <div class="stack">
-        <div class="box plum shadow round-head">
-          <div class="letter-tile sm"><span>${g.letter}</span></div>
-          <div class="info"><div class="k">${roundLabel(g)}</div><div class="v">Así quedó la hoja</div></div>
-        </div>
-        <div class="box notebook shadow" style="padding-left:calc(var(--u)*12)">
-          <div class="table-wrap">
-            <table class="score-table">
-              <thead><tr><th>Quién</th>${g.settings.categories.map((c) => `<th>${esc(c)}</th>`).join('')}<th class="tot">Ronda</th></tr></thead>
-              <tbody>
-                ${g.roster
-                  .map((pid) => {
-                    const p = playerById(s, pid);
-                    return `<tr>
-                      <td><span class="who">${pfp(p.avatar, 2)}${esc(pid === s.me ? 'Tú' : p.name)}</span></td>
-                      ${g.cells[pid]
-                        .map((c) => `<td class="cell"><span class="t ${c.status === 'voted' || c.status === 'letter' ? 'x' : ''}">${c.text ? esc(c.text) : '—'}</span>${cellBadge(c)}</td>`)
-                        .join('')}
-                      <td class="tot">${g.roundPoints[pid]}</td>
-                    </tr>`;
-                  })
-                  .join('')}
-              </tbody>
-            </table>
+      <div class="prep wr rv rs g-basta">
+        <div class="box prep-box">
+          <header class="pp-hero">
+            <span class="pp-art"><span class="letter-tile"><span>${g.letter}</span></span></span>
+            <div class="pp-about"><h2>${headline(s, g.roundPoints, 'la ronda')}</h2><p>${roundLabel(g)}. Así quedó la hoja.</p></div>
+          </header>
+          <div class="rs-sheet" data-sheet style="--c:${cats.length}">
+            <div class="rs-head"><span></span>${cats.map((c) => `<b title="${esc(c)}">${esc(c)}</b>`).join('')}</div>
+            ${rank
+              .filter(({ id }) => g.cells[id])
+              .map(({ id, total, pos }) => {
+                const p = playerById(s, id);
+                return `<section class="rs-row ${id === s.me ? 'me' : ''}">
+                  <div class="rs-who"><span class="rk ${pos === 1 && total > 0 ? 'top' : ''}">${pos}</span>${spr(p.avatar, 2)}<span class="nm" title="${esc(p.name)}">${esc(id === s.me ? 'Tú' : p.name)}</span><small>+${g.roundPoints[id]}</small><b>${total}</b></div>
+                  ${g.cells[id]
+                    .map((c, i) => {
+                      const why = c.status === 'voted' ? 'no se la valieron' : WHY[c.status]?.(g.letter);
+                      const tone = c.status !== 'ok' ? 'p0' : c.dup ? 'p50' : 'p100';
+                      return `<div class="rs-cell ${tone} ${why ? 'no' : ''}" title="${esc(c.text ? c.text + (why ? `: ${why}` : '') : 'Sin respuesta')}"><i>${esc(cats[i])}</i><span>${c.text ? esc(c.text) : '—'}</span><em>${tone.slice(1)}</em></div>`;
+                    })
+                    .join('')}
+                </section>`;
+              })
+              .join('')}
           </div>
-        </div>
-        <div class="simple">
-          <div class="box stack">
-            <h3>Tabla general</h3>
-            <div class="standings">${standings(api)}</div>
-            <div data-next></div>
+          <div class="wr-side ${rank.length > 4 ? 'crowd' : ''}">
+            <section class="wr-players">
+              <div class="set-head"><h4>Tabla general</h4></div>
+              <div class="wr-racers">${rankRows(s, rank)}</div>
+            </section>
+            <div class="rv-go" data-next></div>
           </div>
         </div>
       </div>`;
+    fitWindow(() => this.layout());
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-nextround]')) {
         sfx.click();
@@ -664,19 +625,41 @@ views.results = {
     // Cascada de sonidos de puntos
     const n = Math.min(8, g.roster.length * 2);
     for (let i = 0; i < n; i++) after(120 * i, () => sfx.score(i));
-    this.last = last;
+  },
+
+  layout() {
+    const sheet = document.querySelector('#screen [data-sheet]');
+    if (!sheet) return;
+    const app = document.getElementById('app').classList;
+    const rows = sheet.querySelectorAll('.rs-row');
+    const n = rows[0]?.querySelectorAll('.rs-cell').length || 0;
+    const tall = app.contains('fit-tall');
+    const cards = tall || rows.length < 3 || (sheet.clientWidth - 128) / n < 60; // columnas angostas cortan las palabras
+    sheet.classList.remove('scrolls');
+    sheet.classList.toggle('cards', cards);
+    // En tarjeta, la última fila de palabras siempre llena el ancho
+    const { tracks, normal, last, from } = spans(n, tall && window.innerWidth < 700 ? 3 : 4);
+    sheet.style.setProperty('--t', tracks);
+    rows.forEach((r) =>
+      r.querySelectorAll('.rs-cell').forEach((c, i) => {
+        c.style.gridColumn = cards ? `span ${i < from ? normal : last}` : '';
+      }),
+    );
+    sheet.classList.toggle('scrolls', sheet.scrollHeight > sheet.clientHeight + 1);
   },
 
   update(api) {
     const s = api.state;
-    const el = document.getElementById('screen');
     patch(
-      el.querySelector('[data-next]'),
+      document.querySelector('#screen [data-next]'),
       api.isHost()
-        ? `<button class="btn ${this.last ? 'yellow' : 'green'} big block" data-nextround>${this.last ? '¡Ver quién ganó!' : 'Siguiente ronda'}</button>`
-        : `<p class="small center muted">Esperando a que ${esc(playerById(s, s.hostId).name)} siga…</p>`,
+        ? `<button type="button" class="btn ${this.last ? 'yellow' : 'green'} rv-ready" data-nextround>${this.last ? '¡Ver quién ganó!' : 'Siguiente ronda'}</button>`
+        : waitHost(s),
     );
+    this.layout();
   },
+
+  unmount: clearFit,
 };
 
 // ---------------------------------------------------------------------------
@@ -687,41 +670,34 @@ views.final = {
   mount(el, api) {
     const s = api.state;
     const g = s.game;
-    const ids = Object.keys(g.totals).sort((a, b) => g.totals[b] - g.totals[a]);
-    const top = ids.slice(0, 3);
-    const order = [top[1], top[0], top[2]];
-    const cls = ['s2', 's1', 's3'];
-    const nums = ['2', '1', '3'];
-    const winner = playerById(s, top[0]);
+    const rank = ranking(g);
+    const step = (r, i) =>
+      r
+        ? `<div class="fn-step h${r.pos}">
+            ${r.pos === 1 && r.total > 0 ? spr('corona', 2) : ''}
+            <span class="fn-who ${i === 1 ? 'bob' : ''}">${spr(playerById(s, r.id).avatar, i === 1 ? 5 : 4)}</span>
+            <b>${esc(r.id === s.me ? 'Tú' : playerById(s, r.id).name)}</b>
+            <div class="fn-block p${r.pos}"><span>${r.pos}</span><small>${r.total} pts</small></div>
+          </div>`
+        : '';
 
     el.innerHTML = `
-      <div class="stack">
-        <div class="center">
-          <div class="logo" style="font-size:calc(var(--u)*12)">¡${esc(winner.name)} gana!</div>
-        </div>
-        <div class="podium">
-          ${order
-            .map((id, i) =>
-              id
-                ? `<div class="step ${cls[i]}">
-                    ${i === 1 ? spr('corona', 3) : ''}
-                    ${spr(playerById(s, id).avatar, i === 1 ? 5 : 4)}
-                    <span class="nm">${esc(playerById(s, id).name)}</span>
-                    <span class="pts-label">${g.totals[id]} pts</span>
-                    <div class="block">${nums[i]}</div>
-                  </div>`
-                : '',
-            )
-            .join('')}
-        </div>
-        <div class="simple">
-          <div class="box stack">
-            <h3>Tabla final</h3>
-            <div class="standings">${standings(api, { showPlus: false })}</div>
-            <div data-actions></div>
+      <div class="prep wr rv rs fn g-basta">
+        <div class="box prep-box">
+          <section class="fn-stage">
+            <header><h2>${headline(s, g.totals, '')}</h2></header>
+            <div class="fn-podium">${step(rank[1], 2)}${step(rank[0], 1)}${step(rank[2], 3)}</div>
+          </section>
+          <div class="wr-side ${rank.length > 4 ? 'crowd' : ''}">
+            <section class="wr-players">
+              <div class="set-head"><h4>Tabla final</h4></div>
+              <div class="wr-racers" data-rank>${rankRows(s, rank)}</div>
+            </section>
+            <div class="rv-go" data-actions></div>
           </div>
         </div>
       </div>`;
+    fitWindow(() => this.layout());
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-change]')) api.closeGame();
       if (e.target.closest('[data-again]')) api.game('setup');
@@ -730,14 +706,23 @@ views.final = {
     confetti(2500);
   },
 
+  layout() {
+    const list = document.querySelector('#screen [data-rank]');
+    if (!list) return;
+    list.classList.remove('scrolls');
+    list.classList.toggle('scrolls', list.scrollHeight > list.clientHeight + 1);
+  },
+
   update(api) {
     const s = api.state;
-    const el = document.getElementById('screen');
     patch(
-      el.querySelector('[data-actions]'),
+      document.querySelector('#screen [data-actions]'),
       api.isHost()
-        ? `<button class="btn green big block" data-again>Otra partida</button><button class="link-btn" data-change>Cambiar de juego</button>`
-        : `<p class="small center muted">${esc(playerById(s, s.hostId).name)} decide qué sigue…</p>`,
+        ? `<button type="button" class="btn" data-change>Cambiar de juego</button><button type="button" class="btn green rv-ready" data-again>Otra partida</button>`
+        : waitHost(s),
     );
+    this.layout();
   },
+
+  unmount: clearFit,
 };

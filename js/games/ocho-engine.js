@@ -7,7 +7,7 @@
 //   - serialize(): todo (mazo y manos), en una bóveda que sólo lee el anfitrión
 // Ocho.clientView() arma la pantalla de un jugador con la parte pública + su mano.
 
-import { isBot, addBot, thinkMs, botSay, checkTakeover, seatNames, BOT_LEVELS } from './bots.js?v=89ccc59';
+import { isBot, addBot, thinkMs, botSay, checkTakeover, seatNames, BOT_LEVELS } from './bots.js?v=9060d69';
 
 export const COLORS = ['r', 'y', 'g', 'b'];
 export const COLOR_NAMES = { r: 'rojo', y: 'amarillo', g: 'verde', b: 'azul' };

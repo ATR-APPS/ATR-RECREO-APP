@@ -1,15 +1,16 @@
-import { startScene, spr } from './pixel.js?v=89ccc59';
-import { sfx } from './sfx.js?v=89ccc59';
-import { esc, patch, toast } from './ui.js?v=89ccc59';
-import { createNet, isConfigured } from './net.js?v=89ccc59';
-import { initChat, updateChat } from './chat.js?v=89ccc59';
-import * as Home from './screens/home.js?v=89ccc59';
-import * as Lobby from './screens/lobby.js?v=89ccc59';
+import { startScene, spr } from './pixel.js?v=9060d69';
+import { sfx } from './sfx.js?v=9060d69';
+import { ask, esc, patch, toast } from './ui.js?v=9060d69';
+import { createNet, isConfigured } from './net.js?v=9060d69';
+import { initChat, updateChat } from './chat.js?v=9060d69';
+import * as Home from './screens/home.js?v=9060d69';
+import * as Lobby from './screens/lobby.js?v=9060d69';
+import { fitWindow, clearFit } from './fit.js?v=9060d69';
 // Las pantallas de cada juego se bajan sólo cuando alguien entra a ese juego.
 const GAME_SCREENS = {
-  basta: () => import('./screens/basta.js?v=89ccc59'),
-  ocho: () => import('./screens/ocho.js?v=89ccc59'),
-  naval: () => import('./screens/naval.js?v=89ccc59'),
+  basta: () => import('./screens/basta.js?v=9060d69'),
+  ocho: () => import('./screens/ocho.js?v=9060d69'),
+  naval: () => import('./screens/naval.js?v=9060d69'),
 };
 const loadedScreens = {};
 const loadingScreens = {};
@@ -30,7 +31,7 @@ function gameScreen(id) {
   }
   return null;
 }
-import * as Setup from './screens/setup-firebase.js?v=89ccc59';
+import * as Setup from './screens/setup-firebase.js?v=9060d69';
 
 startScene(document.getElementById('bg'));
 
@@ -97,13 +98,13 @@ const api = {
 
   async create() {
     sfx.unlock();
-    this.joining = true;
+    this.joining = this.busy = true;
     render();
     onJoined(await net.create(this.profile).catch(netError));
   },
   async join(code) {
     sfx.unlock();
-    this.joining = true;
+    this.joining = this.busy = true;
     render();
     onJoined(await net.join(code, this.profile).catch(netError));
   },
@@ -134,7 +135,7 @@ function netError(err) {
 }
 
 function onJoined(res) {
-  api.joining = false;
+  api.joining = api.busy = false;
   if (!res?.ok) {
     toast(res?.error || 'No se pudo entrar a la sala.', 'err');
     localStorage.removeItem('recreo:room');
@@ -179,25 +180,77 @@ let current = { key: null, screen: null };
 function pick() {
   if (!configured) return { key: 'setup', screen: Setup };
   const s = api.state;
-  if (!s) return api.joining ? { key: 'loading', screen: Loading } : { key: 'home', screen: Home };
+  // busy: se entró desde la portada, y ahí se queda hasta que la sala esté lista
+  if (!s) return api.joining && !api.busy ? { key: 'loading', screen: Loading } : { key: `home-${api.invite || ''}`, screen: Home };
   if (s.game && GAME_SCREENS[s.gameId]) {
     const m = gameScreen(s.gameId);
-    return m ? { key: m.key(api), screen: m } : { key: 'loading-game', screen: LoadingGame };
+    if (m) return { key: m.key(api), screen: m };
+    // Mientras se descarga el juego se sigue viendo la sala, sin pantalla intermedia
+    return current.screen === Lobby ? current : { key: 'loading-game', screen: LoadingGame };
   }
   return { key: 'lobby', screen: Lobby };
 }
 
+// Tarjeta de espera: tu personaje, qué está pasando y los puntitos
+const waitCard = (text) => `<div class="loading"><div class="wait-card" role="status">${spr(api.profile.avatar, 5, 'bob')}<b>${text}</b><div class="dots"><i></i><i></i><i></i></div></div></div>`;
+
 const LoadingGame = {
   mount(el) {
-    el.innerHTML = `<div class="loading"><p class="outline-text display">Abriendo el juego</p><div class="dots"><i></i><i></i><i></i></div></div>`;
+    el.innerHTML = waitCard('Abriendo el juego');
+    fitWindow(() => {});
   },
+  unmount: clearFit,
 };
 
 const Loading = {
   mount(el) {
-    el.innerHTML = `<div class="loading"><p class="outline-text display">Entrando a la sala</p><div class="dots"><i></i><i></i><i></i></div></div>`;
+    el.innerHTML = waitCard('Entrando a la sala');
+    fitWindow(() => {});
   },
+  unmount: clearFit,
 };
+
+// Portada y sala comparten barra y panel: al pasar de una a otra la barra se desliza a su
+// lugar y el panel se estira, en vez de cambiar de golpe.
+const SLIDES = [Home, Loading, Lobby];
+
+function snapshot() {
+  if (!SLIDES.includes(current.screen) && !/:setup:$|^basta:(spin|play|review|results|final):|^ocho:(play|final):|^naval:(place|play|final):/.test(current.key)) return null;
+  const rect = (q) => document.querySelector(q)?.getBoundingClientRect();
+  return { bar: rect('#topbar'), mute: rect('#topbar [data-mute]'), box: rect('#screen .box'), room: rect('#topbar [data-leave]') };
+}
+
+function slide(from) {
+  const to = snapshot();
+  if (!from || !to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const e = Number(getComputedStyle(root).getPropertyValue('--e')) || 1;
+  const opts = { duration: 520, easing: 'cubic-bezier(.45,.05,.2,1)', fill: 'backwards' };
+  const top = document.getElementById('topbar');
+  const y = `0 ${(from.bar.top - to.bar.top) / e}px`;
+  screenEl.classList.remove('fade-in');
+  top.animate([{ translate: y }, { translate: '0 0' }], opts);
+  if (from.mute && to.mute) {
+    const x = `${(from.mute.left - to.mute.left) / e}px 0`;
+    top.querySelector('[data-mute]').animate([{ translate: x }, { translate: '0 0' }], opts);
+  }
+  // El código y Salir sólo aparecen poco a poco si antes no estaban
+  if (!from.room) top.querySelectorAll('[data-copy-code], [data-leave]').forEach((b) =>
+    b.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 260, fill: 'backwards' }),
+  );
+  const box = screenEl.querySelector('.box');
+  if (!from.box || !box) {
+    screenEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+    return;
+  }
+  // El alto de la pantalla se fija mientras tanto: si no, lo centrado se movería solo
+  const el = screenEl;
+  el.style.height = `${el.getBoundingClientRect().height / e}px`;
+  el.animate([{ translate: y }, { translate: '0 0' }], opts);
+  const size = (h) => ({ height: `${h / e}px`, maxHeight: 'none', overflow: 'hidden' });
+  const grow = box.animate([size(from.box.height), size(to.box.height)], opts);
+  grow.onfinish = grow.oncancel = () => (el.style.height = '');
+  [...box.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: 520, fill: 'backwards' }));
+}
 
 function renderTopbar() {
   const top = document.getElementById('topbar');
@@ -213,38 +266,113 @@ function renderTopbar() {
          ${sound}
          <button class="btn small red" data-leave>Salir</button>
        </div>`
-    : `<span></span><div class="row nowrap">${sound}</div>`;
+    : `<span class="brand logo">RECREO</span><div class="row nowrap gap-s">${sound}</div>`;
   patch(top, html);
 }
 
+// Copia y avisa; si el navegador no deja, enseña el texto para copiarlo a mano.
+function copy(code, done, failed) {
+  const show = (title, text) => ask({ title, text, code, ok: 'Listo', cancel: '', icon: api.profile.avatar });
+  return (navigator.clipboard?.writeText(code) || Promise.reject()).then(
+    () => show(done, 'Pásaselo a tus amigos para que entren.'),
+    () => show(failed, 'No se pudo copiar solo: selecciónalo y cópialo.'),
+  );
+}
+
+const inviteText = () => `¡Vente a jugar! Sala ${api.state.code}`;
+
+// Menú de compartir del sistema. Devuelve false si no se pudo abrir.
+async function nativeShare() {
+  try {
+    await navigator.share({ title: 'Recreo', text: inviteText(), url: api.inviteLink() });
+    return true;
+  } catch (err) {
+    return err?.name === 'AbortError'; // cerró el menú
+  }
+}
+
+// Redes a las que se puede mandar el enlace desde la computadora.
+function shareNets(url) {
+  const u = encodeURIComponent(url);
+  const t = encodeURIComponent(inviteText());
+  const nets = [
+    ['whatsapp', 'WhatsApp', `https://wa.me/?text=${t}%20${u}`],
+    ['telegram', 'Telegram', `https://t.me/share/url?url=${u}&text=${t}`],
+    ['facebook', 'Facebook', `https://www.facebook.com/sharer/sharer.php?u=${u}`],
+    ['equis', 'X', `https://twitter.com/intent/tweet?text=${t}&url=${u}`],
+    ['correo', 'Correo', `mailto:?subject=${encodeURIComponent('Recreo')}&body=${t}%20${u}`],
+  ];
+  const more = navigator.share ? `<button type="button" class="net" data-net="mas"><i class="n-mas">${spr('mas', 2)}</i>Más</button>` : '';
+  return `<div class="nets ${more ? '' : 'five'}">${nets
+    .map(([id, name, href]) => `<a class="net" data-net="${id}" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><i class="n-${id}">${spr(id, 2)}</i>${name}</a>`)
+    .join('')}${more}</div>`;
+}
+
+// En celular abre el menú de compartir del teléfono; en computadora, las redes y el enlace.
+async function invite() {
+  const url = api.inviteLink();
+  if (navigator.share && matchMedia('(pointer: coarse)').matches && (await nativeShare())) return;
+  const yes = await ask({
+    title: 'Invita a alguien',
+    text: 'Con este enlace entran directo a la sala.',
+    code: url,
+    extra: shareNets(url),
+    ok: 'Copiar enlace',
+    cancel: 'Cerrar',
+    tone: 'green',
+    icon: api.profile.avatar,
+  });
+  if (yes) copy(url, 'El enlace fue copiado', 'Copia este enlace');
+}
+
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-mute],[data-leave],[data-copy-code]');
+  const t = e.target.closest('[data-mute],[data-leave],[data-copy-code],[data-invite],[data-net]');
   if (!t) return;
+  if (t.hasAttribute('data-net')) {
+    t.closest('dialog').close('no');
+    if (t.dataset.net === 'mas') nativeShare().then((ok) => ok || toast('No se pudo abrir el menú de compartir'));
+    return;
+  }
   if (t.hasAttribute('data-copy-code')) {
     const code = api.state.code;
-    (navigator.clipboard?.writeText(code) || Promise.reject()).catch(() => prompt('Copia este código:', code));
     sfx.pop();
-    toast(`Código ${code} copiado`);
+    copy(code, 'El código fue copiado', 'Copia este código');
+    return;
+  }
+  if (t.hasAttribute('data-invite')) {
+    sfx.pop();
+    invite();
     return;
   }
   if (t.hasAttribute('data-mute')) {
     sfx.toggle();
     renderTopbar();
   } else if (t.hasAttribute('data-leave')) {
-    if (confirm('¿Salir de la sala?')) api.leave();
+    sfx.pop();
+    ask({
+      title: '¿Salir de la sala?',
+      text: `Puedes volver con el código ${api.state.code}.`,
+      ok: 'Salir',
+      cancel: 'Quedarme',
+      icon: api.profile.avatar,
+    }).then((yes) => {
+      if (yes && api.state) api.leave();
+    });
   }
 });
 
 function render() {
+  const before = snapshot();
   renderTopbar();
   patch(
     document.getElementById('conn'),
     configured && !api.connected && api.state
-      ? `<div class="conn-lost box plum tight small row gap-s">Reconectando <span class="dots"><i></i><i></i><i></i></span></div>`
+      ? `<div class="conn-lost" role="status"><b>Reconectando</b><span class="dots"><i></i><i></i><i></i></span></div>`
       : '',
   );
   const view = pick();
-  if (view.key !== current.key) {
+  const changed = view.key !== current.key;
+  if (changed) {
     current.screen?.unmount?.();
     // Contenedor nuevo en cada pantalla: así no se acumulan listeners viejos.
     const fresh = document.createElement('main');
@@ -256,11 +384,14 @@ function render() {
     current = view;
   }
   current.screen.update?.(api);
+  if (changed) slide(before);
   updateChat();
 }
 
 api.rerender = render;
 initChat(api);
+// Si va a volver solo a su sala, no se enseña la portada un instante
+api.joining = configured && !!api.profile.name && !!(localStorage.getItem('recreo:room') || api.invite);
 render();
 boot();
 

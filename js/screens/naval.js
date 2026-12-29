@@ -1,10 +1,11 @@
 // Pantallas de "Guerra naval".
-import { spr, confetti } from '../pixel.js?v=89ccc59';
-import { sfx } from '../sfx.js?v=89ccc59';
-import { esc, patch, playerById, toast, playerCards, onlineLabel, botButton, wireBots } from '../ui.js?v=89ccc59';
-import { wireInvite, updateInvite } from './lobby.js?v=89ccc59';
-import { setBubbleHandler, isChatMuted } from '../chat.js?v=89ccc59';
-import { SIZE, SHIPS, SHIP_BY_ID, COLS, cellName, shipCells, validFleet, randomFleet } from '../games/naval-engine.js?v=89ccc59';
+import { spr, confetti } from '../pixel.js?v=9060d69';
+import { sfx } from '../sfx.js?v=9060d69';
+import { esc, patch, pfp, playerById, toast } from '../ui.js?v=9060d69';
+import { mountPrep, updatePrep, unmountPrep } from './prep.js?v=9060d69';
+import { setBubbleHandler, isChatMuted } from '../chat.js?v=9060d69';
+import { SIZE, SHIPS, SHIP_BY_ID, COLS, cellName, shipCells, validFleet, randomFleet } from '../games/naval-engine.js?v=9060d69';
+import { fitWindow, clearFit } from '../fit.js?v=9060d69';
 
 // El reloj se ve cuando quedan estos segundos o menos.
 const CLOCK_SHOW_S = 10;
@@ -103,14 +104,14 @@ function boardHTML({ fleet = null, shots = [], sunk = [], kind = 'mine', canFire
 function fleetList(sunk) {
   const down = new Set((sunk || []).map((s) => s.s));
   return SHIPS.map(
-    (s) => `<span class="nv-ship ${down.has(s.id) ? 'down' : ''}" title="${s.name}${down.has(s.id) ? ' (hundido)' : ''}"><i style="--len:${s.len}"></i>${s.name}</span>`,
+    (s) => `<span class="nv-ship ${down.has(s.id) ? 'down' : ''}" title="${s.name}${down.has(s.id) ? ' (hundido)' : ''}"><i class="nv-hull" style="--len:${s.len}"></i><b>${s.name}</b></span>`,
   ).join('');
 }
 
 function plate(s, id, { cur = false, me = false, extra = '' } = {}) {
   const p = playerById(s, id);
   return `<div class="nv-plate t-plate ${cur ? 'cur' : ''}" data-pid="${id}">
-      <span class="t-av">${spr(p.avatar, 3)}</span>
+      <span class="t-av">${spr(p.avatar, 2)}</span>
       <span class="t-info"><span class="t-name">${me ? 'Tú' : esc(p.name)}</span><span class="t-count">${extra}</span></span>
       <span class="t-turn">Turno</span>
       <span class="t-clock" aria-live="off"></span>
@@ -136,105 +137,28 @@ const secondsLeft = (api, endsAt) => (endsAt ? Math.max(0, Math.ceil((endsAt - a
 
 views.setup = {
   mount(el, api) {
-    el.innerHTML = `
-      <div class="simple">
-        <div class="box stack">
-          <header class="game-head">
-            ${spr('barco', 3)}
-            <div>
-              <h2 class="game-title">Guerra naval</h2>
-              <p class="small muted">Esconde tus barcos y hunde los del otro disparando a ciegas. Para 2 jugadores.</p>
-            </div>
-          </header>
-
-          <section class="lobby-players">
-            <div class="set-head"><h4>Jugadores</h4><span class="muted small" data-pcount></span></div>
-            <div class="pgrid" data-pgrid></div>
-            <div class="bot-row" data-bots></div>
-          </section>
-
-          <div class="row nowrap">
-            <input class="field small grow" data-link readonly aria-label="Enlace de invitación">
-            <button class="btn yellow small" data-copy>Copiar enlace</button>
-          </div>
-
-          <div data-start></div>
-
-          <details class="fold">
-            <summary><span>Ajustes</span><span class="fold-sum" data-summary></span></summary>
-            <div class="fold-body settings">
-              <section class="set-group">
-                <h4>Reglas</h4>
-                <div class="set-row"><span>Si aciertas, vuelves a disparar</span><div class="seg joined" data-seg="extraShot"></div></div>
-                <div class="set-row"><span>Nivel de los bots</span><div class="seg joined" data-seg="botLevel"></div></div>
-              </section>
-            </div>
-          </details>
-
-          <details class="fold">
-            <summary>¿Cómo se juega?</summary>
-            <ol class="small fold-body rules">
-              <li>Cada quien acomoda en secreto 5 barcos en su tablero de 10×10: portaaviones (5), acorazado (4), crucero (3), submarino (3) y destructor (2).</li>
-              <li>Por turnos, disparas a una casilla del tablero del otro. Si no hay nada es <b>¡Agua!</b>; si le das a un barco, <b>¡Tocado!</b>.</li>
-              <li>Cuando le das a todas las casillas de un barco, queda <b>¡Hundido!</b> y se ve cuál era.</li>
-              <li>Gana quien hunde primero toda la flota del otro.</li>
-              <li>Tienes ${90} segundos para acomodar y 30 por disparo; si se acaba el tiempo, se hace al azar.</li>
-            </ol>
-          </details>
-        </div>
-      </div>`;
-    wireInvite(el, api);
-    wireBots(el, api);
-    el.addEventListener('click', (e) => {
-      const sg = e.target.closest('[data-val]');
-      if (sg && api.isHost()) {
-        sfx.click();
-        const name = sg.closest('[data-seg]').dataset.seg;
-        const raw = sg.dataset.val;
-        return api.game('settings', { ...api.state.game.settings, [name]: raw === 'true' ? true : raw === 'false' ? false : raw });
-      }
-      if (e.target.closest('[data-go]')) {
-        sfx.land();
-        api.game('start');
-      }
-      if (e.target.closest('[data-change]')) api.closeGame();
+    mountPrep(el, api, {
+      id: 'naval',
+      bots: 2,
+      need: 2,
+      go: '¡A la batalla!',
+      wait: 'empiece',
+      tooMany: 'Es un duelo: juegan los primeros 2 y los demás miran.',
+      options: [
+        { key: 'extraShot', label: 'Otro tiro si aciertas', icon: 'diana', values: [[true, 'Sí'], [false, 'No']] },
+        { key: 'botLevel', label: 'Nivel de los bots', icon: 'robot', values: [['easy', 'Fácil'], ['normal', 'Normal']] },
+      ],
+      rules: [
+        `Cada quien acomoda en secreto 5 barcos en su tablero de 10×10: portaaviones (5), acorazado (4), crucero (3), submarino (3) y destructor (2).`,
+        `Por turnos, disparas a una casilla del tablero del otro. Si no hay nada es <b>¡Agua!</b>; si le das a un barco, <b>¡Tocado!</b>.`,
+        `Cuando le das a todas las casillas de un barco, queda <b>¡Hundido!</b> y se ve cuál era.`,
+        `Gana quien hunde primero toda la flota del otro.`,
+        `Tienes 90 segundos para acomodar y 30 por disparo; si se acaba el tiempo, se hace al azar.`,
+      ],
     });
   },
-
-  update(api) {
-    const el = document.getElementById('screen');
-    const s = api.state;
-    const st = s.game.settings;
-    const host = api.isHost();
-    updateInvite(el, api);
-    patch(el.querySelector('[data-pcount]'), onlineLabel(s));
-    patch(el.querySelector('[data-bots]'), botButton(s, 2));
-    patch(el.querySelector('[data-pgrid]'), playerCards(s, { min: 2 }));
-    patch(el.querySelector('[data-summary]'), (st.extraShot ? 'tiro extra al acertar' : 'un disparo por turno') + (st.botLevel === 'easy' ? ' · bots fáciles' : ''));
-    const seg = (name, opts) =>
-      patch(
-        el.querySelector(`[data-seg="${name}"]`),
-        opts.map(([v, label]) => `<button data-val="${v}" aria-pressed="${st[name] === v}" ${host ? '' : 'disabled'}>${label}</button>`).join(''),
-      );
-    seg('extraShot', [
-      [true, 'Sí'],
-      [false, 'No'],
-    ]);
-    seg('botLevel', [
-      ['easy', 'Fácil'],
-      ['normal', 'Normal'],
-    ]);
-    const online = s.players.filter((p) => p.online).length;
-    patch(
-      el.querySelector('[data-start]'),
-      host
-        ? `<button class="btn green big block" data-go ${online < 2 ? 'disabled' : ''}>¡A la batalla!</button>
-           ${online < 2 ? '<p class="small muted center">Se necesitan 2 jugadores. Manda el enlace o agrega un bot.</p>' : ''}
-           ${online > 2 ? '<p class="small muted center">Es un duelo: juegan los primeros 2 que entraron y los demás miran.</p>' : ''}
-           <button class="link-btn" data-change>Cambiar de juego</button>`
-        : `<p class="center">Esperando a que <b>${esc(playerById(s, s.hostId).name)}</b> empiece…</p>`,
-    );
-  },
+  update: updatePrep,
+  unmount: unmountPrep,
 };
 
 // ---------------------------------------------------------------------------
@@ -249,29 +173,24 @@ views.place = {
     this.fleet = g.myFleet && validFleet(g.myFleet) ? g.myFleet.map((s) => ({ ...s })) : randomFleet();
     this.sel = null;
     el.innerHTML = `
-      <div class="nv-wrap nv-placing">
-        <div class="nv-panel">
+      <div class="prep nv nv-placing g-naval">
+        <div class="box prep-box">
+          <section class="nv-card nv-sea"><h3><b>${g.inRoster ? 'Tu tablero' : 'Tablero'}</b></h3><div class="nv-fit"><div class="nv-board edit" data-board></div></div></section>
           <header class="nv-head">
-            <div>
-              <h2 class="game-title">Acomoda tu flota</h2>
-              <p class="small" data-help></p>
-            </div>
+            <h2>${g.inRoster ? 'Acomoda tu flota' : 'Ya casi empieza'}</h2>
             <span class="nv-timer" data-timer></span>
+            <p data-help></p>
           </header>
-          <div class="nv-edit">
-            <div class="nv-board-wrap"><div class="nv-board edit" data-board></div></div>
-            <div class="nv-side">
-              <div class="nv-fleet-pick" data-pick></div>
-              <div class="nv-tools">
-                <button class="btn small" data-rotate>${spr('reversa', 1)} Girar</button>
-                <button class="btn small" data-random>Al azar</button>
-              </div>
-              <div data-ready></div>
-              <div class="nv-others small" data-others></div>
-            </div>
+          <div class="nv-picks" data-pick></div>
+          <div class="nv-who" data-others></div>
+          <div class="nv-tools">
+            <button type="button" class="btn" data-rotate>${spr('reversa', 1)} Girar</button>
+            <button type="button" class="btn" data-random>Al azar</button>
           </div>
+          <div class="nv-ready" data-ready></div>
         </div>
       </div>`;
+    fitWindow(() => {});
 
     el.addEventListener('click', (e) => {
       const g = api.state.game;
@@ -313,6 +232,7 @@ views.place = {
   },
 
   unmount() {
+    clearFit();
     clearInterval(this.clock);
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);
@@ -416,7 +336,7 @@ views.place = {
       el.querySelector('[data-pick]'),
       SHIPS.map(
         (s) =>
-          `<button class="nv-pick ${this.sel === s.id ? 'on' : ''}" data-ship="${s.id}" ${locked || !g.inRoster ? 'disabled' : ''}><i style="--len:${s.len}"></i><span>${s.name}</span></button>`,
+          `<button type="button" class="nv-pick ${this.sel === s.id ? 'on' : ''}" data-ship="${s.id}" ${locked || !g.inRoster ? 'disabled' : ''}><i class="nv-hull" style="--len:${s.len}"></i><span>${s.name}</span></button>`,
       ).join(''),
     );
     el.querySelectorAll('[data-rotate],[data-random]').forEach((b) => (b.disabled = locked || !g.inRoster));
@@ -428,15 +348,15 @@ views.place = {
           ? 'Listo. Esperando a que el otro acomode los suyos…'
           : this.sel
             ? `Toca una casilla para mover el <b>${SHIP_BY_ID[this.sel].name.toLowerCase()}</b>, o <b>Girar</b>.`
-            : 'Toca o arrastra un barco para moverlo, o tócalo y usa <b>Girar</b>. Cuando te guste, presiona <b>¡Listo!</b>',
+            : 'Toca un barco y luego la casilla a donde va. Cuando te guste, presiona <b>¡Listo!</b>',
     );
     patch(
       el.querySelector('[data-ready]'),
       !g.inRoster
         ? ''
         : locked
-          ? `<button class="btn block" data-unready>Cambiar mi flota</button>`
-          : `<button class="btn green big block" data-done>¡Listo!</button>`,
+          ? `<button type="button" class="btn" data-unready>Cambiar mi flota</button>`
+          : `<button type="button" class="btn green" data-done>¡Listo!</button>`,
     );
     const s = this.api.state;
     patch(
@@ -445,7 +365,7 @@ views.place = {
         .map((id) => {
           const p = playerById(s, id);
           const ok = g.ready.includes(id);
-          return `<span class="nv-who ${ok ? 'ok' : ''}">${spr(p.avatar, 2)}<b>${id === me ? 'Tú' : esc(p.name)}</b>${ok ? 'listo' : 'acomodando…'}</span>`;
+          return `<span class="${ok ? 'ok' : ''}">${spr(p.avatar, 2)}<b>${id === me ? 'Tú' : esc(p.name)}</b>${ok ? 'listo' : '<small>acomodando…</small>'}</span>`;
         })
         .join(''),
     );
@@ -480,29 +400,21 @@ views.play = {
     this.talkK = undefined;
     this.lastSec = null;
     el.innerHTML = `
-      <div class="nv-wrap nv-battle">
-        <div class="nv-fx" data-fx></div>
-        <div class="nv-top">
-          <div class="nv-seat" data-seat-a></div>
+      <div class="prep nv nv-battle g-naval">
+        <div class="box prep-box">
+          <section class="nv-card nv-sea" data-card-a><h3><b data-title-a></b><span data-cta></span></h3><div class="nv-fit"><div class="nv-board" data-board-a></div></div></section>
+          <div class="nv-seat a" data-seat-a></div>
+          <div class="nv-seat b" data-seat-b></div>
           <div class="nv-status">
             <div class="turn-msg" data-turn></div>
             <div class="event" data-event></div>
           </div>
-          <div class="nv-seat right" data-seat-b></div>
-        </div>
-        <div class="nv-boards nv-sea">
-          <section class="nv-area big">
-            <h3 class="nv-title" data-title-a></h3>
-            <div class="nv-board-wrap"><div class="nv-board" data-board-a></div></div>
-            <div class="nv-fleet" data-fleet-a></div>
-          </section>
-          <section class="nv-area small">
-            <h3 class="nv-title" data-title-b></h3>
-            <div class="nv-board-wrap"><div class="nv-board" data-board-b></div></div>
-            <div class="nv-fleet" data-fleet-b></div>
-          </section>
+          <section class="nv-card nv-mine" data-card-b><h3><b data-title-b></b></h3><div class="nv-fit"><div class="nv-board" data-board-b></div></div></section>
+          <section class="nv-card nv-fleet"><h3><b data-title-f></b></h3><div data-fleet-a></div></section>
+          <div class="nv-fx" data-fx></div>
         </div>
       </div>`;
+    fitWindow(() => {});
 
     el.addEventListener('click', (e) => {
       const c = e.target.closest('[data-fire]');
@@ -522,6 +434,7 @@ views.play = {
   },
 
   unmount() {
+    clearFit();
     clearInterval(this.clock);
     setBubbleHandler(null);
   },
@@ -589,13 +502,14 @@ views.play = {
     }
 
     // Tablero grande: el del rival (donde disparo). Si sólo miro, el del segundo jugador.
-    patch(el.querySelector('[data-title-a]'), g.inRoster ? `Flota de ${esc(playerById(s, a).name)}` : `Flota de ${esc(playerById(s, a).name)}`);
+    patch(el.querySelector('[data-title-a]'), `Flota de ${esc(playerById(s, a).name)}`);
     patch(el.querySelector('[data-title-b]'), g.inRoster ? 'Tu flota' : `Flota de ${esc(playerById(s, b).name)}`);
+    patch(el.querySelector('[data-title-f]'), g.inRoster ? 'Por hundir' : `Barcos de ${esc(playerById(s, a).name)}`);
+    patch(el.querySelector('[data-cta]'), g.myTurn ? 'Dispara aquí' : '');
     const ev = g.event;
     const lastOn = (target) => (ev?.t === 'fire' && ev.target === target ? { x: ev.x, y: ev.y } : null);
-    el.querySelector('.nv-boards').classList.toggle('defend', g.inRoster && !g.myTurn && !done);
+    el.querySelector('[data-card-a]').classList.toggle('can', g.myTurn);
     const boardA = el.querySelector('[data-board-a]');
-    boardA.classList.toggle('can', g.myTurn);
     patch(
       boardA,
       boardHTML({
@@ -618,13 +532,12 @@ views.play = {
       }),
     );
     patch(el.querySelector('[data-fleet-a]'), fleetList(g.sunk[a]));
-    patch(el.querySelector('[data-fleet-b]'), fleetList(g.sunk[b]));
 
     // Estado
     const cur = playerById(s, g.current);
     let msg;
     if (done) msg = g.result?.winner === me ? '<b>¡Ganaste!</b>' : `<b>${esc(playerById(s, g.result?.winner).name)}</b> ganó`;
-    else if (g.myTurn) msg = '<b>¡Te toca!</b> Dispara al tablero de tu rival.';
+    else if (g.myTurn) msg = '<b>¡Te toca!</b> Elige dónde disparar.';
     else if (g.inRoster) msg = `Turno de <b>${esc(cur.name)}</b>…`;
     else msg = `Turno de <b>${esc(cur.name)}</b>`;
     patch(el.querySelector('[data-turn]'), msg);
@@ -674,7 +587,7 @@ views.play = {
     } else if (ev.r === 'h') {
       sfx.boom();
       callout(el, '¡Tocado!', 'c-y');
-      if (!mine) el.querySelector('.nv-boards')?.animate([{ translate: '0 0' }, { translate: '-6px 2px' }, { translate: '5px -2px' }, { translate: '0 0' }], { duration: 300 });
+      if (!mine) el.querySelector('[data-card-b]')?.animate([{ translate: '0 0' }, { translate: '-6px 2px' }, { translate: '5px -2px' }, { translate: '0 0' }], { duration: 300 });
     } else if (ev.r === 's') {
       sfx.boom();
       setTimeout(() => sfx.sink(), 200);
@@ -726,29 +639,30 @@ views.final = {
       sfx.fanfare();
       confetti(2500);
     }
-    const [p1, p2] = g.roster;
-    const side = (id) => {
-      const p = playerById(s, id);
-      return `<section class="nv-area">
-          <h3 class="nv-title">${spr(p.avatar, 2)} ${id === s.me ? 'Tu flota' : `Flota de ${esc(p.name)}`} ${id === g.result.winner ? '<span class="nv-badge">Ganó</span>' : ''}</h3>
-          <div class="nv-board-wrap"><div class="nv-board">${boardHTML({ fleet: g.result.fleets?.[id], shots: g.shots[id], sunk: g.sunk[id], kind: 'mine' })}</div></div>
-          <p class="small muted center">${g.shots[id].filter((x) => x.r === 'h').length} de ${g.shots[id].length} disparos le dieron</p>
+    // Primero la flota del que ganó
+    const order = [g.result.winner, ...g.roster.filter((id) => id !== g.result.winner)];
+    const side = (id) => `<section class="nv-card ${id === g.result.winner ? 'won' : ''}">
+          <h3><b>${id === s.me ? 'Tu flota' : `Flota de ${esc(playerById(s, id).name)}`}</b><span>Le dieron ${g.shots[id].filter((x) => x.r === 'h').length} de ${g.shots[id].length}</span></h3>
+          <div class="nv-fit"><div class="nv-board">${boardHTML({ fleet: g.result.fleets?.[id], shots: g.shots[id], sunk: g.sunk[id], kind: 'mine' })}</div></div>
         </section>`;
-    };
     el.innerHTML = `
-      <div class="nv-wrap nv-final">
-        <div class="box stack">
-          <header class="game-head">
-            ${spr(w.avatar, 3)}
-            <div>
-              <h2 class="game-title">${mine ? '¡Hundiste toda la flota!' : `¡${esc(w.name)} ganó la batalla!`}</h2>
-              <p class="small muted" data-score></p>
-            </div>
+      <div class="prep wr rv rs nv nv-final g-naval">
+        <div class="box prep-box">
+          <header class="pp-hero">
+            <span class="pp-art">${pfp(w.avatar, 4, { crown: true })}</span>
+            <div class="pp-about"><h2>${mine ? '¡Ganaste la batalla!' : `¡${esc(w.name)} ganó la batalla!`}</h2><p>${mine ? 'Hundiste' : 'Hundió'} toda la flota.<span class="nv-tally" data-score></span></p></div>
           </header>
-          <div class="nv-boards reveal">${side(p1)}${side(p2)}</div>
-          <div data-actions></div>
+          <div class="nv-reveal">${order.map(side).join('')}</div>
+          <div class="wr-side">
+            <section class="wr-players">
+              <div class="set-head"><h4>Batallas ganadas</h4></div>
+              <div class="wr-racers" data-wins></div>
+            </section>
+            <div class="rv-go" data-actions></div>
+          </div>
         </div>
       </div>`;
+    fitWindow(() => {});
     el.addEventListener('click', (e) => {
       if (e.target.closest('[data-again]')) {
         sfx.land();
@@ -762,16 +676,23 @@ views.final = {
     const el = document.getElementById('screen');
     const s = api.state;
     const g = s.game;
+    const name = (id) => (id === s.me ? 'Tú' : esc(playerById(s, id).name));
+    const byWins = g.roster.slice().sort((a, b) => (g.wins[b] || 0) - (g.wins[a] || 0));
+    patch(el.querySelector('[data-score]'), ` Batallas: ${byWins.map((id) => `${name(id)} ${g.wins[id] || 0}`).join(', ')}.`);
     patch(
-      el.querySelector('[data-score]'),
-      g.roster.map((id) => `${id === s.me ? 'Tú' : esc(playerById(s, id).name)}: ${g.wins[id] || 0}`).join(' · ') + ' (batallas ganadas)',
+      el.querySelector('[data-wins]'),
+      byWins
+        .map((id) => `<div class="wr-racer ${id === s.me ? 'me' : ''}">${spr(playerById(s, id).avatar, 2)}<span class="nm">${name(id)}</span><b>${g.wins[id] || 0}</b></div>`)
+        .join(''),
     );
     patch(
       el.querySelector('[data-actions]'),
       api.isHost()
-        ? `<button class="btn green big block" data-again>Otra batalla</button>
-           <div class="row center gap-s"><button class="link-btn" data-back>Ajustes</button><button class="link-btn" data-change>Cambiar de juego</button></div>`
-        : `<p class="center">Esperando a que <b>${esc(playerById(s, s.hostId).name)}</b> decida qué sigue…</p>`,
+        ? `<div class="two"><button type="button" class="btn" data-back>Ajustes</button><button type="button" class="btn" data-change>Cambiar de juego</button></div>
+           <button type="button" class="btn green rv-ready" data-again>Otra batalla</button>`
+        : `<p class="rs-wait">Esperando a que ${esc(playerById(s, s.hostId).name)} siga…</p>`,
     );
   },
+
+  unmount: clearFit,
 };

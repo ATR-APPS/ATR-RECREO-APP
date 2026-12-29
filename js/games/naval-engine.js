@@ -8,7 +8,7 @@
 //   - serialize(): todo, en la bóveda que sólo lee el anfitrión
 // Naval.clientView() arma la pantalla de un jugador con la parte pública + su flota.
 
-import { isBot, addBot, thinkMs, botSay, checkTakeover, seatNames, BOT_LEVELS } from './bots.js?v=89ccc59';
+import { isBot, addBot, thinkMs, botSay, checkTakeover, seatNames, BOT_LEVELS } from './bots.js?v=9060d69';
 
 export const SIZE = 10;
 export const SHIPS = [

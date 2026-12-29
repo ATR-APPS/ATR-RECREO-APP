@@ -28,16 +28,16 @@ import {
   runTransaction,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js';
-import { firebaseConfig } from './firebase-config.js?v=89ccc59';
-import { Basta } from './games/basta-engine.js?v=89ccc59';
-import { Ocho } from './games/ocho-engine.js?v=89ccc59';
-import { Naval } from './games/naval-engine.js?v=89ccc59';
+import { firebaseConfig } from './firebase-config.js?v=9060d69';
+import { Basta } from './games/basta-engine.js?v=9060d69';
+import { Ocho } from './games/ocho-engine.js?v=9060d69';
+import { Naval } from './games/naval-engine.js?v=9060d69';
 
 const GAMES = { basta: Basta, ocho: Ocho, naval: Naval };
 const AVATARS = ['gato', 'rana', 'hongo', 'fantasma', 'ajolote', 'robot', 'calaverita', 'pollito'];
 const CODE_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const HOST_GRACE_MS = 8000;
-const MAX_PLAYERS = 16;
+const MAX_PLAYERS = 8; // el tope de toda sala; ningún juego pasa de aquí
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function isConfigured() {
@@ -378,6 +378,8 @@ export function createNet({ onState, onConnection, onKicked, onUser }) {
         ready: () => g.markReady(pid),
         force: () => g.forceScore(pid),
         next: () => g.next(pid),
+        addBot: () => g.setBots(pid, action),
+        removeBot: () => g.setBots(pid, action, payload?.id),
       };
       if (common[action]) common[action]();
       else if (g.act) g.act(pid, action, payload);

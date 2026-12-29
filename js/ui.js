@@ -1,5 +1,5 @@
-import { spr } from './pixel.js?v=89ccc59';
-import { sfx } from './sfx.js?v=89ccc59';
+import { spr } from './pixel.js?v=9060d69';
+import { sfx } from './sfx.js?v=9060d69';
 
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -18,12 +18,51 @@ export function $(sel, root = document) {
 }
 
 export function toast(msg, kind = '') {
-  const box = document.getElementById('toasts');
+  // Con una ventana abierta el aviso va dentro de ella: si no, quedaría tapado
+  const open = document.querySelector('dialog[open]');
+  let box = open ? open.querySelector('.toasts') : document.getElementById('toasts');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'toasts';
+    open.appendChild(box);
+  }
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
   t.textContent = msg;
   box.appendChild(t);
   setTimeout(() => t.remove(), 2800);
+}
+
+// Aviso propio con dos botones (en lugar del confirm() del navegador).
+// Devuelve true si aceptó; false si canceló, pulsó Escape o tocó fuera.
+// Con cancel vacío es sólo un aviso, con un botón. code: texto grande que se puede seleccionar. extra: HTML propio.
+export function ask({ title, text = '', ok = 'Aceptar', cancel = 'Cancelar', icon = '', code = '', extra = '', tone = cancel ? 'red' : 'green' }) {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'ask';
+    d.setAttribute('aria-labelledby', 'ask-title');
+    d.innerHTML = `
+      <form method="dialog" class="box shadow">
+        ${icon ? spr(icon, 5) : ''}
+        <h3 id="ask-title">${esc(title)}</h3>
+        ${code ? `<b class="ask-code ${code.length > 8 ? 'long' : ''}">${esc(code)}</b>` : ''}
+        ${text ? `<p>${esc(text)}</p>` : ''}
+        ${extra}
+        <div class="ask-btns ${cancel ? '' : 'one'}">
+          ${cancel ? `<button class="btn" value="no" autofocus>${esc(cancel)}</button>` : ''}
+          <button class="btn ${tone}" value="si" ${cancel ? '' : 'autofocus'}>${esc(ok)}</button>
+        </div>
+      </form>`;
+    d.addEventListener('click', (e) => {
+      if (e.target === d) d.close('no');
+    });
+    d.addEventListener('close', () => {
+      d.remove();
+      resolve(d.returnValue === 'si');
+    });
+    document.body.appendChild(d);
+    d.showModal();
+  });
 }
 
 export function pfp(avatar, scale = 3, { crown = false } = {}) {
@@ -32,54 +71,6 @@ export function pfp(avatar, scale = 3, { crown = false } = {}) {
 
 export function playerById(state, id) {
   return state.players.find((p) => p.id === id) || { id, name: '¿?', avatar: 'fantasma', online: false };
-}
-
-export function chatBox(state) {
-  const msgs = state.chat || [];
-  const log = msgs.length
-    ? msgs
-        .map((m) => {
-          const p = playerById(state, m.pid);
-          return `<div class="m">${spr(p.avatar, 1)}<div><b>${esc(p.name)}:</b> ${esc(m.text)}</div></div>`;
-        })
-        .join('')
-    : '<div class="empty">El pizarrón está limpio. Escribe algo…</div>';
-  return log;
-}
-
-export function chatSection() {
-  return `
-    <div class="box shadow">
-      <h3 class="row gap-s" style="margin-bottom:calc(var(--u)*3)">Pizarrón</h3>
-      <div class="chat-log" data-chat-log></div>
-      <form class="chat-form" data-chat-form autocomplete="off">
-        <input class="field" name="t" maxlength="140" placeholder="Escribe un mensaje…" aria-label="Mensaje">
-        <button class="btn teal small" type="submit">Enviar</button>
-      </form>
-    </div>`;
-}
-
-export function wireChat(root, api) {
-  const form = root.querySelector('[data-chat-form]');
-  if (!form) return;
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const v = form.t.value.trim();
-    if (!v) return;
-    api.chat(v);
-    form.t.value = '';
-  });
-}
-
-export function updateChat(root, state) {
-  const log = root.querySelector('[data-chat-log]');
-  if (!log) return;
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-  patch(log, chatBox(state));
-  if (atBottom || !log._scrolled) {
-    log.scrollTop = log.scrollHeight;
-    log._scrolled = true;
-  }
 }
 
 // Tarjetas de jugadores de la sala (anfitrión primero), con lugares vacíos para invitar.
@@ -96,7 +87,7 @@ export function playerCards(s, { min = 4, removable = true } = {}) {
           ${p.bot && s.me === s.hostId && removable ? `<button class="pcard-x" data-rmbot="${esc(p.id)}" aria-label="Quitar a ${esc(p.name)}" title="Quitar">×</button>` : ''}
         </div>`,
       )
-      .join('') + '<div class="pcard empty"><span>Invita a alguien</span></div>'.repeat(empty)
+      .join('') + '<button type="button" class="pcard empty" data-invite><span>Invita a alguien</span></button>'.repeat(empty)
   );
 }
 
